@@ -133,6 +133,9 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
+	if err := fasitd.CheckListenerSecurity(cfg.FasitdGRPCBindAddress, cfg.InsecureSkipProxy); err != nil {
+		return err
+	}
 	fasitdServer, err := fasitd.NewServer(pool, loadContext, meter, log)
 	if err != nil {
 		return fmt.Errorf("creating fasitd server: %w", err)
