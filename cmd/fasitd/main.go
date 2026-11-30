@@ -22,6 +22,12 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+// sessionRotation keeps sessions well inside the projected token's lifetime:
+// kubelet refreshes the 1h token at 80% of its age, so a freshly read token
+// has at least ~12 minutes left, and Fasit allows a session 30 minutes past
+// its token's expiry.
+const sessionRotation = 20 * time.Minute
+
 // Version is set at build time via ldflags.
 var Version = "dev"
 
@@ -79,6 +85,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		DryRun:      cfg.DryRun,
 
 		TerminationGracePeriod: cfg.TerminationGracePeriod,
+		SessionRotation:        sessionRotation,
 	}
 
 	if cfg.Production {
@@ -114,6 +121,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 	for {
 		err = agent.Run(ctx)
+		if err == nil && ctx.Err() == nil {
+			log.Info("fasitd session ended; reconnecting")
+			continue
+		}
 		log.With("err", err).Warn("fasitd session ended")
 		select {
 		case <-ctx.Done():

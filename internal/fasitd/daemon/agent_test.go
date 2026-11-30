@@ -327,3 +327,50 @@ func TestAgentReleaseReportingStopsWithSession(t *testing.T) {
 		t.Errorf("release reporting kept running after the session ended (%d -> %d calls)", after, got)
 	}
 }
+
+func TestAgentRotatesSessionAfterInFlightCommand(t *testing.T) {
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	exec := &fakeExecutor{deployFn: func(DeployRequest) error {
+		close(started)
+		<-finish
+		return nil
+	}}
+	stream := newFakeStream(2)
+	agent := newTestAgent(stream, AgentOptions{Executor: exec, SessionRotation: 30 * time.Millisecond})
+
+	done := make(chan error, 1)
+	go func() { done <- agent.Run(context.Background()) }()
+
+	stream.recvCh <- cmdMsg(&protogen.Command{Diid: "busy", Name: "kyverno"})
+	<-started
+	waitFor(t, "draining on rotation", func() bool { return stream.drainingCount() == 1 })
+	stream.recvCh <- cmdMsg(&protogen.Command{Diid: "late", Name: "kyverno"})
+
+	close(finish)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("rotation should end Run with nil so the caller reconnects, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Run did not end after rotation")
+	}
+
+	got := stream.statuses()
+	if got["busy"] != string(commandstatus.Deployed) {
+		t.Errorf("in-flight command status = %q, want deployed", got["busy"])
+	}
+	if got["late"] != string(commandstatus.Undeliverable) {
+		t.Errorf("command after draining = %q, want undeliverable", got["late"])
+	}
+}
+
+func TestJittered(t *testing.T) {
+	for range 1000 {
+		got := jittered(time.Minute, 0.1)
+		if got < 54*time.Second || got > 66*time.Second {
+			t.Fatalf("jittered(1m, 0.1) = %v, outside ±10%%", got)
+		}
+	}
+}

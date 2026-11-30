@@ -6,19 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/nais/fasit/internal/contextloader"
 	envpkg "github.com/nais/fasit/internal/environment"
-	"golang.org/x/sync/singleflight"
 	"google.golang.org/api/idtoken"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -36,10 +31,28 @@ const fasitdServiceAccount = "system:serviceaccount:nais-system:fasitd"
 
 // streamIdentity is the environment a stream has proven it belongs to.
 // unrestricted marks local development streams with authentication skipped.
+// expiresAt is when the token that proved it expires.
 type streamIdentity struct {
 	tenant       string
 	environment  string
+	expiresAt    time.Time
 	unrestricted bool
+}
+
+// sessionGrace is how long a session may outlive the token it authenticated
+// with. Agents reconnect with a fresh token well before this; the grace leaves
+// room for an in-flight Helm command to finish before the server ends the
+// stream.
+const sessionGrace = 30 * time.Minute
+
+// sessionDeadline returns when a stream must re-authenticate, or false when it
+// never has to (local development).
+func sessionDeadline(ctx context.Context) (time.Time, bool) {
+	id, ok := identityFrom(ctx)
+	if !ok || id.unrestricted || id.expiresAt.IsZero() {
+		return time.Time{}, false
+	}
+	return id.expiresAt.Add(sessionGrace), true
 }
 
 type identityKey struct{}
@@ -212,131 +225,6 @@ func (a *audienceClaim) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// errAuthUnavailable marks failures to reach an environment's OIDC issuer, as
-// opposed to a token being rejected.
-var errAuthUnavailable = errors.New("oidc discovery unavailable")
-
-const (
-	oidcFetchTimeout    = 10 * time.Second
-	discoveryFailureTTL = 30 * time.Second
-)
-
-var oidcHTTPClient = &http.Client{Timeout: oidcFetchTimeout}
-
-// TODO: replace these naive maps with a cache that handles refresh and
-// eviction; verifiers are created once per issuer here and never invalidated.
-// Signing-key rotation is still picked up, since remote key sets refetch on an
-// unknown key ID.
-var (
-	providerCache sync.Map
-	keySetCache   sync.Map
-	// discoveryFailures remembers failed discoveries briefly so repeated
-	// requests for an unreachable issuer do not each trigger a fetch.
-	discoveryFailures sync.Map
-	discoveryGroup    singleflight.Group
-)
-
-type discoveryFailure struct {
-	err   error
-	until time.Time
-}
-
-func getOIDCVerifier(issuer, discoveryURL, audience string, now time.Time) (*oidc.IDTokenVerifier, error) {
-	if v, ok := cachedVerifier(issuer, discoveryURL, audience); ok {
-		return v, nil
-	}
-
-	cacheKey := issuer + "\x00" + discoveryURL
-	if f, ok := discoveryFailures.Load(cacheKey); ok && now.Before(f.(discoveryFailure).until) {
-		return nil, f.(discoveryFailure).err
-	}
-
-	// One fetch per issuer at a time, detached from any single caller so a
-	// disconnecting client does not cancel it for the others.
-	_, err, _ := discoveryGroup.Do(cacheKey, func() (any, error) {
-		return nil, discover(issuer, discoveryURL)
-	})
-	if err != nil {
-		discoveryFailures.Store(cacheKey, discoveryFailure{err: err, until: now.Add(discoveryFailureTTL)})
-		return nil, err
-	}
-	discoveryFailures.Delete(cacheKey)
-
-	v, ok := cachedVerifier(issuer, discoveryURL, audience)
-	if !ok {
-		return nil, fmt.Errorf("%w: discovery for %s left no cached verifier", errAuthUnavailable, issuer)
-	}
-	return v, nil
-}
-
-func cachedVerifier(issuer, discoveryURL, audience string) (*oidc.IDTokenVerifier, bool) {
-	cfg := &oidc.Config{ClientID: audience}
-	if discoveryURL == "" {
-		p, ok := providerCache.Load(issuer)
-		if !ok {
-			return nil, false
-		}
-		return p.(*oidc.Provider).Verifier(cfg), true
-	}
-	ks, ok := keySetCache.Load(discoveryURL)
-	if !ok {
-		return nil, false
-	}
-	return oidc.NewVerifier(issuer, ks.(oidc.KeySet), cfg), true
-}
-
-// discover fetches the issuer's discovery document and signing keys into the
-// caches. Without an explicit discovery URL go-oidc appends
-// /.well-known/openid-configuration to the issuer; with one, that document is
-// fetched verbatim and the token's iss is still validated against the issuer.
-func discover(issuer, discoveryURL string) error {
-	ctx := oidc.ClientContext(context.Background(), oidcHTTPClient)
-	if discoveryURL == "" {
-		provider, err := oidc.NewProvider(ctx, issuer)
-		if err != nil {
-			return fmt.Errorf("%w: discover from issuer: %w", errAuthUnavailable, err)
-		}
-		providerCache.Store(issuer, provider)
-		return nil
-	}
-	keySet, err := remoteKeySetFromDiscovery(ctx, discoveryURL)
-	if err != nil {
-		return fmt.Errorf("%w: %w", errAuthUnavailable, err)
-	}
-	keySetCache.Store(discoveryURL, keySet)
-	return nil
-}
-
-func remoteKeySetFromDiscovery(ctx context.Context, discoveryURL string) (oidc.KeySet, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discoveryURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("build discovery request: %w", err)
-	}
-	resp, err := oidcHTTPClient.Do(req) // #nosec G704 -- discoveryURL is the environment's admin-configured oidc_discovery_url, not request-derived
-	if err != nil {
-		return nil, fmt.Errorf("fetch discovery document: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("discovery document %s: status %d: %s", discoveryURL, resp.StatusCode, body)
-	}
-
-	var doc struct {
-		JWKSURI string `json:"jwks_uri"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc); err != nil {
-		return nil, fmt.Errorf("decode discovery document: %w", err)
-	}
-	if doc.JWKSURI == "" {
-		return nil, fmt.Errorf("discovery document %s has no jwks_uri", discoveryURL)
-	}
-
-	// ctx carries only the HTTP client, not a request's cancellation: the
-	// cached key set lives for the process lifetime.
-	return oidc.NewRemoteKeySet(ctx, doc.JWKSURI), nil
-}
-
 func validateKSAToken(ctx context.Context, loadContext contextloader.LoaderFunc, md metadata.MD, rawToken, audience string, now time.Time) (streamIdentity, error) {
 	if err := precheckKSAToken(rawToken, audience, now); err != nil {
 		return streamIdentity{}, err
@@ -377,7 +265,7 @@ func validateKSAToken(ctx context.Context, loadContext contextloader.LoaderFunc,
 	if token.Subject != fasitdServiceAccount {
 		return streamIdentity{}, fmt.Errorf("token subject %q is not the fasitd service account", token.Subject)
 	}
-	return streamIdentity{tenant: tenant.Name, environment: env.Name}, nil
+	return streamIdentity{tenant: tenant.Name, environment: env.Name, expiresAt: token.Expiry}, nil
 }
 
 // iapStreamInterceptor validates only the Google IAP JWT assertion. It is the
