@@ -132,21 +132,50 @@ func (s *Server) Connect(stream protogen.Fasitd_ConnectServer) (err error) {
 		}
 	}()
 
-	for {
-		msg, err := stream.Recv()
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
+	type received struct {
+		msg *protogen.AgentMessage
+		err error
+	}
+	// Returning from Connect cancels the stream, which unblocks this Recv.
+	recvCh := make(chan received)
+	go func() {
+		for {
+			msg, err := stream.Recv()
+			select {
+			case recvCh <- received{msg: msg, err: err}:
+			case <-sess.done:
+				return
 			}
-			return err
+			if err != nil {
+				return
+			}
 		}
+	}()
+
+	var expired <-chan time.Time
+	if deadline, ok := sessionDeadline(ctx); ok {
+		timer := time.NewTimer(time.Until(deadline))
+		defer timer.Stop()
+		expired = timer.C
+	}
+
+	for {
 		select {
 		case err := <-sendErr:
 			return err
-		default:
-		}
-		if err := s.handleAgentMessage(ctx, sess, msg); err != nil {
-			log.With("err", err).Error("handle agent message")
+		case <-expired:
+			log.Info("fasitd session outlived its token; closing so the agent re-authenticates")
+			return status.Error(codes.Unauthenticated, "session expired; reconnect with a fresh token")
+		case r := <-recvCh:
+			if r.err != nil {
+				if errors.Is(r.err, io.EOF) {
+					return nil
+				}
+				return r.err
+			}
+			if err := s.handleAgentMessage(ctx, sess, r.msg); err != nil {
+				log.With("err", err).Error("handle agent message")
+			}
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -55,7 +56,16 @@ type AgentOptions struct {
 	// TerminationGracePeriod is the pod's terminationGracePeriodSeconds. When
 	// set, self-upgrades are capped to finish within it. Zero disables the cap.
 	TerminationGracePeriod time.Duration
+	// SessionRotation is how long a session lives before the agent drains it
+	// and reconnects with a freshly read token; Fasit ends sessions that
+	// outlive their token. Each session picks a jittered age around this value
+	// so replicas do not rotate together. Zero disables rotation.
+	SessionRotation time.Duration
 }
+
+// sessionRotationJitter is the fraction by which a session's age varies around
+// SessionRotation.
+const sessionRotationJitter = 0.1
 
 // Agent runs the client side of a fasitd session. When DryRun is true it never
 // executes Helm: it acknowledges commands and reports the lifecycle as if the
@@ -146,13 +156,23 @@ func (a *Agent) Run(ctx context.Context) error {
 	closeAfterGrace := func() { time.AfterFunc(a.drainGrace, cancelStream) }
 
 	gate := &commandGate{}
+	var rotating atomic.Bool
 	go func() {
+		var rotate <-chan time.Time
+		if a.opts.SessionRotation > 0 {
+			timer := time.NewTimer(jittered(a.opts.SessionRotation, sessionRotationJitter))
+			defer timer.Stop()
+			rotate = timer.C
+		}
 		select {
 		case <-streamCtx.Done():
 			return
 		case <-ctx.Done():
+			a.ready.Store(false)
+		case <-rotate:
+			a.log.Info("rotating fasitd session to re-authenticate")
+			rotating.Store(true)
 		}
-		a.ready.Store(false)
 		drain()
 		<-gate.stop()
 		closeAfterGrace()
@@ -165,7 +185,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if reconnecting {
+			if reconnecting || rotating.Load() {
 				return nil
 			}
 			return fmt.Errorf("recv: %w", err)
@@ -198,6 +218,12 @@ func (a *Agent) Run(ctx context.Context) error {
 			closeAfterGrace()
 		}
 	}
+}
+
+// jittered returns d varied uniformly by up to ±fraction.
+func jittered(d time.Duration, fraction float64) time.Duration {
+	spread := float64(d) * fraction
+	return d + time.Duration((rand.Float64()*2-1)*spread) // #nosec G404 -- jitter, not security sensitive
 }
 
 // commandGate coordinates command execution with shutdown: once stop is called
