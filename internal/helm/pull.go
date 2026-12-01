@@ -16,8 +16,11 @@ import (
 	helmRepo "helm.sh/helm/v3/pkg/repo"
 )
 
+const chartDownloadTimeout = 2 * time.Minute
+
 func DownloadChart(chart, version, repo string) (*bytes.Buffer, error) {
-	client, err := registry.NewClient(registry.ClientOptHTTPClient(http.DefaultClient))
+	httpClient := &http.Client{Timeout: chartDownloadTimeout}
+	client, err := registry.NewClient(registry.ClientOptHTTPClient(httpClient))
 	if err != nil {
 		return nil, fmt.Errorf("unable to create registry client: %w", err)
 	}
@@ -49,7 +52,9 @@ func DownloadChart(chart, version, repo string) (*bytes.Buffer, error) {
 		return nil, fmt.Errorf("unable to get getter for scheme %s: %w", u.Scheme, err)
 	}
 
-	opts := []getter.Option{}
+	opts := []getter.Option{
+		getter.WithTimeout(chartDownloadTimeout),
+	}
 	if _, ok := os.LookupEnv("HTTPS_PROXY"); ok {
 		opts = append(opts, getter.WithTransport(
 			&http.Transport{

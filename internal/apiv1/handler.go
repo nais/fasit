@@ -15,6 +15,7 @@ import (
 	"github.com/nais/fasit/internal/apiv1/sqlgen"
 	"github.com/nais/fasit/internal/auth"
 	"github.com/nais/fasit/internal/database/types"
+	"github.com/nais/fasit/internal/environment"
 	"github.com/nais/fasit/internal/featureassignment"
 	"github.com/nais/fasit/internal/model"
 	"github.com/nais/fasit/internal/reconciler"
@@ -402,12 +403,17 @@ func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	ctx = auth.SetEmail(ctx, auth.GetEmail(r.Context()))
 
+	target := body.Target
+	if target == nil {
+		target = environment.Labels{}
+	}
+
 	assignmentID, featureName, err := featureassignment.Create(ctx, featureassignment.CreateFeatureAssignment{
 		Chart:       body.Chart,
 		Version:     body.Version,
 		Description: &body.Description,
 		Commit:      body.Ref,
-		Target:      body.Target,
+		Target:      target,
 	})
 	if err != nil {
 		h.log.With("err", err).Error("create assignment")

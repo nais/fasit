@@ -153,6 +153,7 @@ type githubOIDCClaims struct {
 }
 
 type githubOIDCVerifier struct {
+	issuer       string
 	allowedOwner string
 	audience     string
 
@@ -169,13 +170,14 @@ func NewGitHubOIDCVerifier(allowedOwner, audience string) (BearerVerifier, error
 	}
 
 	return &githubOIDCVerifier{
+		issuer:       GitHubOIDCIssuer,
 		allowedOwner: allowedOwner,
 		audience:     audience,
 	}, nil
 }
 
 func (v *githubOIDCVerifier) Issuer() string {
-	return GitHubOIDCIssuer
+	return v.issuer
 }
 
 func (v *githubOIDCVerifier) getVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error) {
@@ -188,7 +190,7 @@ func (v *githubOIDCVerifier) getVerifier(ctx context.Context) (*oidc.IDTokenVeri
 	discoveryCtx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
 	defer cancel()
 
-	provider, err := oidc.NewProvider(discoveryCtx, GitHubOIDCIssuer)
+	provider, err := oidc.NewProvider(discoveryCtx, v.issuer)
 	if err != nil {
 		return nil, fmt.Errorf("init github oidc provider: %w", err)
 	}
