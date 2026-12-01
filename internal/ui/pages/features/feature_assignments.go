@@ -32,6 +32,7 @@ type AssignmentEnvStatus struct {
 	LastModified          time.Time
 	LastDeployed          time.Time
 	StatusText            string
+	StatusMessage         string
 	FeatureAssignmentID   string
 	AssignmentVersion     string
 	AssignmentDescription string
@@ -634,8 +635,8 @@ func statusTooltip(env AssignmentEnvStatus) string {
 		return tip
 	}
 	switch env.StatusText {
-	case "MISSING-DEPS", "MISSING-CONFIG", "RENDER-ERROR", "FAILED":
-		return ""
+	case "MISSING-DEPS", "MISSING-CONFIG", "RENDER-ERROR", "FAILED", "UNHEALTHY":
+		return env.StatusMessage
 	}
 	if env.ReleaseVersion != "" && env.ReleaseVersion != env.AssignmentVersion {
 		return "Currently: " + env.ReleaseVersion
@@ -924,6 +925,7 @@ func featureAssignmentEnvStatuses(ctx context.Context, feature *featurepkg.Featu
 				es.StatusText = "UNKNOWN"
 				if status := statusByAssignmentEnv[fa.ID.String()+":"+env.env.ID.String()]; status != nil {
 					es.StatusText = reconciler.NormalizeStatus(string(status.State))
+					es.StatusMessage = status.Message
 					es.LastModified = status.LastModified
 				}
 			}

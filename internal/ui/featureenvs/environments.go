@@ -24,6 +24,7 @@ type Environment struct {
 	EnvReconcileDisabled bool
 	LastModified         time.Time
 	Status               string
+	StatusMessage        string
 }
 
 func LoadEnvironments(ctx context.Context, feature *featurepkg.Feature) []Environment {
@@ -78,6 +79,7 @@ func LoadEnvironments(ctx context.Context, feature *featurepkg.Feature) []Enviro
 		case statusByAssignmentEnv[winner.ID.String()+":"+env.env.ID.String()] != nil:
 			reconcileStatus := statusByAssignmentEnv[winner.ID.String()+":"+env.env.ID.String()]
 			status.Status = reconciler.NormalizeStatus(string(reconcileStatus.State))
+			status.StatusMessage = reconcileStatus.Message
 			status.LastModified = reconcileStatus.LastModified
 		}
 

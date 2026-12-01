@@ -245,10 +245,14 @@ func versionInstances(feat *featurepkg.Feature, envs []featureenvs.Environment) 
 
 	rows := make([]g.Node, len(sorted))
 	for i, env := range sorted {
+		statusCell := h.Td(components.Status(env.Status))
+		if env.StatusMessage != "" {
+			statusCell = h.Td(h.Title(env.StatusMessage), components.Status(env.Status))
+		}
 		rows[i] = h.Tr(
 			h.Td(g.Text(env.TenantName)),
 			h.Td(h.A(h.Href("/features/"+feat.Name+"/envs/"+env.TenantSlug+"/"+env.EnvironmentName), g.Text(env.EnvironmentName))),
-			h.Td(components.Status(env.Status)),
+			statusCell,
 			h.Td(assignmentIDCell(feat.Name, env.AssignmentID, emphasis[i])),
 		)
 	}
