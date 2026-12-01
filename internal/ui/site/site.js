@@ -318,23 +318,51 @@ if (document.readyState === "loading") {
 }
 
 // Kebab menu toggle
+const closeKebabMenus = () => {
+  for (const m of document.querySelectorAll(".kebab-menu.open")) {
+    m.classList.remove("open");
+  }
+};
+
+const positionKebabMenu = (btn, menu) => {
+  const rect = btn.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const margin = 8;
+  let top = rect.bottom + 2;
+  if (top + menuRect.height > window.innerHeight - margin && rect.top - menuRect.height - 2 >= margin) {
+    top = rect.top - menuRect.height - 2;
+  }
+  let left = rect.right - menuRect.width;
+  if (left < margin) {
+    left = margin;
+  } else if (left + menuRect.width > window.innerWidth - margin) {
+    left = window.innerWidth - menuRect.width - margin;
+  }
+  menu.style.top = `${top}px`;
+  menu.style.left = `${left}px`;
+};
+
 document.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-kebab-toggle]");
   if (btn) {
     const menu = document.getElementById(btn.getAttribute("data-kebab-toggle"));
     if (menu) {
       const wasOpen = menu.classList.contains("open");
-      for (const m of document.querySelectorAll(".kebab-menu.open")) { m.classList.remove("open"); }
+      closeKebabMenus();
       if (!wasOpen) {
         menu.classList.add("open");
+        positionKebabMenu(btn, menu);
         dismissNavHint();
       }
     }
     e.stopPropagation();
     return;
   }
-  for (const m of document.querySelectorAll(".kebab-menu.open")) { m.classList.remove("open"); }
+  closeKebabMenus();
 });
+
+window.addEventListener("scroll", closeKebabMenus, true);
+window.addEventListener("resize", closeKebabMenus);
 
 // Config bulk-edit mode: toggle inline value editors on the Configuration
 // section. Editors submit via a single batch form (associated by the form
