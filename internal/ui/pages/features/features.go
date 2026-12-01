@@ -32,17 +32,18 @@ import (
 type RenderPage func(http.ResponseWriter, *http.Request, layout.Props)
 
 type DetailPage struct {
-	Breadcrumbs     []breadcrumb.Crumb
-	Features        []view.FeatureNav
-	CurrentFeature  *featurepkg.Feature
-	FeatureEnvs     []featureenvs.Environment
-	AssignmentEnvs  []AssignmentEnvStatus
-	RecentActivity  []*audit.Entry
-	ActiveTab       string
-	ConfigItems     []components.ConfigItem
-	Versions        []uidata.FeatureVersion
-	VersionEnvs     map[string][]featureenvs.Environment
-	IsVersionDetail bool
+	Breadcrumbs      []breadcrumb.Crumb
+	Features         []view.FeatureNav
+	CurrentFeature   *featurepkg.Feature
+	FeatureEnvs      []featureenvs.Environment
+	AssignmentEnvs   []AssignmentEnvStatus
+	OrphanedReleases []OrphanedRelease
+	RecentActivity   []*audit.Entry
+	ActiveTab        string
+	ConfigItems      []components.ConfigItem
+	Versions         []uidata.FeatureVersion
+	VersionEnvs      map[string][]featureenvs.Environment
+	IsVersionDetail  bool
 
 	IsAssignmentDetail      bool
 	Assignment              *featureassignment.FeatureAssignment
@@ -83,7 +84,7 @@ func ListHandler(renderPage RenderPage) http.HandlerFunc {
 
 func IndexHandler(renderPage RenderPage) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		features, err := uidata.ListActiveFeatures(r.Context())
+		features, err := uidata.ListFeatures(r.Context())
 		if err != nil {
 			http.Error(w, "Failed to load features", http.StatusInternalServerError)
 			return
@@ -132,11 +133,13 @@ func DeploySpecsHandler(renderPage RenderPage) http.HandlerFunc {
 			http.Error(w, "Failed to load assignment creators", http.StatusInternalServerError)
 			return
 		}
-		if registryVersions, registryErr := helmpkg.ListChartVersions(r.Context(), data.CurrentFeature.Chart); registryErr == nil {
-			data.AssignmentVersions = registryVersions
-		} else {
-			data.AssignmentVersionsError = "Could not load versions from the chart registry. Enter a version manually."
-			slog.With("chart", data.CurrentFeature.Chart, "err", registryErr).Warn("failed to list chart versions")
+		if data.CurrentFeature.Chart != "" {
+			if registryVersions, registryErr := helmpkg.ListChartVersions(r.Context(), data.CurrentFeature.Chart); registryErr == nil {
+				data.AssignmentVersions = registryVersions
+			} else {
+				data.AssignmentVersionsError = "Could not load versions from the chart registry. Enter a version manually."
+				slog.With("chart", data.CurrentFeature.Chart, "err", registryErr).Warn("failed to list chart versions")
+			}
 		}
 		data.AssignmentLabelOptions, err = loadAssignmentLabelOptions(r.Context())
 		if err != nil {
@@ -257,6 +260,7 @@ func featureIndexTable(features []uidata.FeatureSummary) g.Node {
 	for i, feature := range features {
 		rows = append(rows, h.Tr(
 			h.Td(h.A(h.Href("/features/"+feature.Name), g.Text(feature.Name))),
+			h.Td(featureIndexStatusCell(feature)),
 			h.Td(h.Class("text-muted"), g.Text(feature.Description)),
 			h.Td(h.Class("table-kebab-cell"), featureRowKebab(feature, i)),
 		))
@@ -265,11 +269,37 @@ func featureIndexTable(features []uidata.FeatureSummary) g.Node {
 		h.ID("feature-index-table"), h.Class("table sortable"),
 		h.THead(h.Tr(
 			h.Th(g.Text("Feature")),
+			h.Th(g.Text("Status")),
 			h.Th(g.Attr("data-no-sort", ""), g.Text("Description")),
 			h.Th(g.Attr("data-no-sort", ""), h.Class("table-kebab-cell")),
 		)),
 		h.TBody(g.Group(rows)),
 	)
+}
+
+func featureIndexStatusCell(feature uidata.FeatureSummary) g.Node {
+	var badges []g.Node
+	if feature.OrphanedReleases > 0 {
+		badges = append(badges, h.Span(
+			h.Class("badge status-error"),
+			h.Title(fmt.Sprintf("%d orphaned release%s installed without a matching active assignment", feature.OrphanedReleases, pluralSuffix(feature.OrphanedReleases))),
+			g.Textf("%d orphaned", feature.OrphanedReleases),
+		))
+	}
+	if feature.ActiveAssignments == 0 {
+		if len(badges) > 0 {
+			badges = append(badges, g.Text(" "))
+		}
+		badges = append(badges, h.Span(
+			h.Class("badge status-disabled"),
+			h.Title("No active assignments"),
+			g.Text("No assignments"),
+		))
+	}
+	if len(badges) == 0 {
+		return nil
+	}
+	return g.Group(badges)
 }
 
 func featureRowKebab(feature uidata.FeatureSummary, idx int) g.Node {
@@ -505,6 +535,11 @@ func loadFeatureData(r *http.Request) (*DetailPage, error) {
 		CurrentFeature: feature,
 	}
 	loadAssignmentData(r.Context(), feature, data)
+	orphans, err := findOrphanedReleases(r.Context(), featureName)
+	if err != nil {
+		return nil, err
+	}
+	data.OrphanedReleases = orphans
 	data.FeatureEnvs = featureenvs.LoadEnvironments(r.Context(), feature)
 	setFeatureBreadcrumbSubtitle(data)
 	return data, nil

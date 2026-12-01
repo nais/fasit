@@ -127,7 +127,9 @@ type FeatureVersion struct {
 }
 
 type FeatureSummary struct {
-	Name        string
-	Description string
-	Source      string
+	Name              string
+	Description       string
+	Source            string
+	ActiveAssignments int
+	OrphanedReleases  int
 }

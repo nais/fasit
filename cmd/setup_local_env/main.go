@@ -31,56 +31,48 @@ type (
 )
 
 var envs = map[tenant]map[environmentName]envSpec{
-	"test-partner": {
+	"acme": {
 		"management": {
 			kind: environment.EnvironmentKindManagement,
 			labels: environment.Labels{
-				"aiven": "enabled",
+				"tier": "core",
 			},
 		},
 		"dev": {
 			kind: environment.EnvironmentKindTenant,
 			labels: environment.Labels{
-				"aiven": "enabled",
+				"tier":   "dev",
+				"region": "eu",
 			},
 		},
 		"prod": {
 			kind: environment.EnvironmentKindTenant,
 			labels: environment.Labels{
-				"aiven": "enabled",
+				"tier":   "prod",
+				"region": "eu",
 			},
 		},
-		"staging": {
-			kind:   environment.EnvironmentKindTenant,
-			labels: environment.Labels{},
-		},
 	},
-	"nav": {
+	"globex": {
 		"management": {
-			kind:   environment.EnvironmentKindManagement,
-			labels: environment.Labels{},
+			kind: environment.EnvironmentKindManagement,
+			labels: environment.Labels{
+				"tier": "core",
+			},
 		},
 		"dev": {
 			kind: environment.EnvironmentKindTenant,
 			labels: environment.Labels{
-				"aiven": "enabled",
+				"tier":   "dev",
+				"region": "eu",
 			},
 		},
 		"prod": {
 			kind: environment.EnvironmentKindTenant,
 			labels: environment.Labels{
-				"aiven": "enabled",
+				"tier":   "prod",
+				"region": "eu",
 			},
-		},
-	},
-	"dev-nais": {
-		"management": {
-			kind:   environment.EnvironmentKindManagement,
-			labels: environment.Labels{},
-		},
-		"dev": {
-			kind:   environment.EnvironmentKindTenant,
-			labels: environment.Labels{},
 		},
 	},
 }
@@ -108,33 +100,31 @@ func main() {
 		panic(err)
 	}
 	ctx = loadContext(ctx)
-	// Identify the seeder as a system actor so audit log entries don't warn
-	// about an "unknown actor" for every feature_state we create below.
 	ctx = auth.SetEmail(ctx, "setup_local_env")
 
-	// Create tenants and environments first (needed for deployment status FKs).
 	for tenantName, environments := range envs {
 		_, err := environment.CreateTenant(ctx, &environment.TenantCreate{Name: tenantName})
-		if err != nil {
-			if !strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
-				log.With("err", err).Error("fatal")
-				os.Exit(1)
-			}
+		if err != nil && !strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
+			log.With("err", err).Error("fatal")
+			os.Exit(1)
 		}
 
-		tenant, err := environment.GetTenantByName(ctx, tenantName)
+		t, err := environment.GetTenantByName(ctx, tenantName)
 		if err != nil {
 			log.With("err", err).Error("fatal")
 			os.Exit(1)
 		}
 
 		for env, spec := range environments {
-			lbls := spec.labels
+			lbls := environment.Labels{}
+			for k, v := range spec.labels {
+				lbls[k] = v
+			}
 			lbls["kind"] = strings.ToLower(spec.kind.String())
 
 			e, err := environment.Create(ctx, &environment.EnvironmentCreate{
 				Name:     env,
-				TenantID: tenant.ID,
+				TenantID: t.ID,
 				Kind:     spec.kind,
 				Labels:   lbls,
 			})
@@ -142,30 +132,26 @@ func main() {
 				if strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
 					continue
 				}
-
 				log.With("err", err).Error("fatal")
 				os.Exit(1)
 			}
 
-			err = environment.SetEnvironmentValue(ctx, e.ID, "project_id", json.RawMessage(fmt.Sprintf("%q", "nais-"+env)), false)
-			if err != nil {
-				log.With("err", err).Error("fatal")
-				os.Exit(1)
+			envValues := map[string]string{
+				"project_id": fmt.Sprintf("%s-%s", tenantName, env),
+				"region":     "eu-north-1",
+			}
+			for k, v := range envValues {
+				if err := environment.SetEnvironmentValue(ctx, e.ID, k, json.RawMessage(fmt.Sprintf("%q", v)), false); err != nil {
+					log.With("err", err).Error("fatal")
+					os.Exit(1)
+				}
 			}
 
-			err = environment.SetEnvironmentValue(ctx, e.ID, "updated_at", json.RawMessage(fmt.Sprintf("%q", time.Now().String())), false)
-			if err != nil {
-				log.With("err", err).Error("fatal")
-				os.Exit(1)
-			}
-
-			// Secret env values: consumed by computed templates in several features
-			// below. Seeded on every environment so the env-config view can show
-			// the new secret-taint masking in action.
+			// Secret env values consumed by computed templates below so the
+			// env-config view exercises secret-taint masking.
 			secretEnvValues := map[string]string{
-				"db_password": "s3cr3t-" + env,
-				"slack_token": "xoxb-" + env + "-token",
-				"api_key":     "ak_live_" + env + "_xyz",
+				"db_password": "s3cr3t-" + tenantName + "-" + env,
+				"alert_token": "tok-" + tenantName + "-" + env,
 			}
 			for k, v := range secretEnvValues {
 				if err := environment.SetEnvironmentValue(ctx, e.ID, k, json.RawMessage(fmt.Sprintf("%q", v)), true); err != nil {
@@ -193,17 +179,8 @@ func main() {
 	seeder := featureassignmenttest.NewSeeder()
 	featureassignment.ChartDownloader = seeder.ChartDownloader()
 
-	// Targets are chosen so that, when paired with mise/tasks/naisd-all.sh
-	// (test-partner/prod runs --mock-failing, test-partner/staging has no
-	// naisd at all), the local UI ends up with a representative mix:
-	//   - 4 features successfully DEPLOYED
-	//   - 2 features FAILED (touching test-partner/prod)
-	//   - 2 features PENDING (touching test-partner/staging, which never
-	//     receives a status because no naisd is listening there)
 	tenantOnly := []environment.EnvironmentKind{"tenant"}
-	managementOnly := []environment.EnvironmentKind{"management"}
-	onpremOnly := []environment.EnvironmentKind{"onprem"}
-	all := append(append(tenantOnly, managementOnly...), onpremOnly...)
+	allKinds := []environment.EnvironmentKind{"tenant", "management", "onprem"}
 
 	str := &feature.Config{Type: feature.ConfigTypeString}
 	intCfg := &feature.Config{Type: feature.ConfigTypeInt}
@@ -211,227 +188,108 @@ func main() {
 	secret := &feature.Config{Type: feature.ConfigTypeString, Secret: true}
 	strArr := &feature.Config{Type: feature.ConfigTypeStringArray}
 
-	// Feature catalog. Each feature has 5–10 values mixing:
-	//   - plain configs (some Required)
-	//   - secret configs (Secret: true)
-	//   - computed values that reference non-secret data
-	//   - computed values that reference secret env values or secret configs
-	//     (these are the *computed secrets* the env-config view masks)
+	// Small, generic catalog where every active feature has valid dependencies
+	// and complete required config so local reconciliation succeeds out of the box.
 	featureValues := map[string]feature.Values{
-		"naiserator": {
-			"replicas":      {DisplayName: "Replicas", Description: "Number of replicas", Required: true, Config: intCfg},
+		"ingress-controller": {
+			"replicas":      {DisplayName: "Replicas", Description: "Number of controller replicas", Required: true, Config: intCfg},
 			"logLevel":      {DisplayName: "Log Level", Config: str},
-			"apiKey":        {DisplayName: "API Key", Description: "External API key", Required: true, Config: secret},
-			"clusterDomain": {DisplayName: "Cluster Domain", Description: "Derived from environment name", Computed: &feature.Computed{Template: `"{{ .Env.name }}.{{ .Tenant.Name }}.cloud.nais.io"`}},
-			"projectRef":    {DisplayName: "GCP Project Ref", Computed: &feature.Computed{Template: `"projects/{{ .Env.project_id }}"`}},
-			"imageTag":      {DisplayName: "Image Tag", Description: "Override image tag; falls back to a computed default", Config: str, Computed: &feature.Computed{Template: `"{{ .Env.name }}-latest"`}},
-			"featureFlags":  {DisplayName: "Feature Flags", Description: "JSON blob of toggles", Config: str},
-			"extraEnv":      {DisplayName: "Extra Env", Description: "Additional KEY=VALUE pairs", Config: strArr},
-			"motd":          {DisplayName: "Message of the Day", Description: "Multi-line banner shown in the UI", Config: str},
-			"allowedHosts":  {DisplayName: "Allowed Hosts", Description: "Required list; chart default is empty so warns until set", Required: true, Config: strArr},
-			// Computed secret: reads the secret env value db_password.
-			"dbDsn": {DisplayName: "DB DSN", Description: "Derived from secret env db_password", Computed: &feature.Computed{Template: `"postgres://naiserator:{{ .Env.db_password }}@db.{{ .Env.name }}.local/naiserator"`}},
+			"tlsKey":        {DisplayName: "TLS Key", Description: "Default TLS signing key", Required: true, Config: secret},
+			"extraHeaders":  {DisplayName: "Extra Headers", Description: "Additional response headers", Config: strArr},
+			"clusterDomain": {DisplayName: "Cluster Domain", Description: "Derived from tenant and environment", Computed: &feature.Computed{Template: `"{{ .Env.name }}.{{ .Tenant.Name }}.example.com"`}},
+			"adminDsn":      {DisplayName: "Admin DSN", Description: "Derived from secret env db_password", Computed: &feature.Computed{Template: `"postgres://ingress:{{ .Env.db_password }}@db.{{ .Env.name }}.local/ingress"`}},
 		},
-		"console": {
-			"adminEmail":       {DisplayName: "Admin Email", Required: true, Config: str},
-			"sessionSecret":    {DisplayName: "Session Secret", Config: secret},
-			"debugMode":        {DisplayName: "Debug Mode", Config: boolCfg},
-			"port":             {DisplayName: "Port", Config: intCfg},
-			"oauthClientId":    {DisplayName: "OAuth Client ID", Config: str},
-			"baseUrl":          {DisplayName: "Base URL", Computed: &feature.Computed{Template: `"https://console.{{ .Env.name }}.{{ .Tenant.Name }}.nais.io"`}},
-			"oauthRedirectUri": {DisplayName: "OAuth Redirect URI", Computed: &feature.Computed{Template: `"https://console.{{ .Env.name }}.{{ .Tenant.Name }}.nais.io/oauth/callback"`}},
-			// Computed secret: reads the secret env value slack_token.
-			"slackWebhook": {DisplayName: "Slack Webhook URL", Description: "Derived from secret env slack_token", Computed: &feature.Computed{Template: `"https://hooks.slack.com/services/{{ .Env.slack_token }}"`}},
+		"policy-engine": {
+			"replicaCount":     {DisplayName: "Replica Count", Required: true, Config: intCfg},
+			"webhookTimeout":   {DisplayName: "Webhook Timeout", Description: "Timeout in seconds", Config: intCfg},
+			"signingKey":       {DisplayName: "Webhook Signing Key", Required: true, Config: secret},
+			"webhookUrl":       {DisplayName: "Webhook URL", Computed: &feature.Computed{Template: `"https://policy.{{ .Env.name }}.{{ .Tenant.Name }}.example.com/hook"`}},
+			"signedWebhookUrl": {DisplayName: "Signed Webhook URL", Description: "Derived from secret config signingKey", Computed: &feature.Computed{Template: `"https://policy.{{ .Env.name }}.{{ .Tenant.Name }}.example.com/hook?sig={{ .Configs.signingKey }}"`}},
 		},
-		"unleash": {
-			"instanceCount": {DisplayName: "Instance Count", Config: intCfg},
-			"dbPassword":    {DisplayName: "Database Password", Required: true, Config: secret},
-			"dbHost":        {DisplayName: "Database Host", Required: true, Config: str},
-			"dbName":        {DisplayName: "Database Name", Config: str},
-			"adminToken":    {DisplayName: "Admin Token", Config: secret},
-			"metricsPath":   {DisplayName: "Metrics Path", Config: str},
-			// Computed secret: reads secret config dbPassword.
-			"dbUrl": {DisplayName: "Database URL", Description: "Derived from secret config dbPassword", Computed: &feature.Computed{Template: `"postgres://unleash:{{ .Configs.dbPassword }}@{{ .Configs.dbHost }}/{{ .Configs.dbName }}"`}},
+		"app-gateway": {
+			"port":          {DisplayName: "Port", Required: true, Config: intCfg},
+			"debugMode":     {DisplayName: "Debug Mode", Config: boolCfg},
+			"sessionSecret": {DisplayName: "Session Secret", Required: true, Config: secret},
+			"baseUrl":       {DisplayName: "Base URL", Computed: &feature.Computed{Template: `"https://gw.{{ .Env.name }}.{{ .Tenant.Name }}.example.com"`}},
+			"alertWebhook":  {DisplayName: "Alert Webhook", Description: "Derived from secret env alert_token", Computed: &feature.Computed{Template: `"https://alerts.example.com/hooks/{{ .Env.alert_token }}"`}},
 		},
-		"replicator": {
-			"syncInterval":  {DisplayName: "Sync Interval", Description: "Seconds between syncs", Config: str},
-			"maxRetries":    {DisplayName: "Max Retries", Config: intCfg},
-			"concurrency":   {DisplayName: "Concurrency", Required: true, Config: intCfg},
-			"logLevel":      {DisplayName: "Log Level", Config: str},
-			"targetCluster": {DisplayName: "Target Cluster", Computed: &feature.Computed{Template: `"{{ .Env.name }}-replica"`}},
-			// Computed secret: reads secret env api_key.
-			"apiAuthHeader": {DisplayName: "API Auth Header", Description: "Derived from secret env api_key", Computed: &feature.Computed{Template: `"Bearer {{ .Env.api_key }}"`}},
+		"metrics-collector": {
+			"scrapeInterval": {DisplayName: "Scrape Interval", Description: "Seconds between scrapes", Required: true, Config: intCfg},
+			"retentionDays":  {DisplayName: "Retention Days", Config: intCfg},
+			"writeToken":     {DisplayName: "Write Token", Required: true, Config: secret},
+			"remoteWriteUrl": {DisplayName: "Remote Write URL", Computed: &feature.Computed{Template: `"https://metrics.example.com/api/v1/push/{{ .Env.project_id }}"`}},
 		},
-		"v13s": {
-			"clusterName":   {DisplayName: "Cluster Name", Required: true, Config: str},
-			"dryRun":        {DisplayName: "Dry Run", Config: boolCfg},
-			"scanInterval":  {DisplayName: "Scan Interval", Config: intCfg},
-			"imageRegistry": {DisplayName: "Image Registry", Required: true, Config: str},
-			"dbPassword":    {DisplayName: "Database Password", Config: secret},
-			"apiEndpoint":   {DisplayName: "API Endpoint", Computed: &feature.Computed{Template: `"https://v13s.{{ .Env.name }}.nais.io"`}},
-			// Computed secret: reads secret config dbPassword.
-			"dbUrl": {DisplayName: "Database URL", Description: "Derived from secret config dbPassword", Computed: &feature.Computed{Template: `"postgres://v13s:{{ .Configs.dbPassword }}@db.{{ .Env.name }}/v13s"`}},
-		},
-		"dependencytrack": {
-			"apiUrl":          {DisplayName: "API URL", Required: true, Config: str},
-			"apiToken":        {DisplayName: "API Token", Config: secret},
-			"adminEmail":      {DisplayName: "Admin Email", Config: str},
-			"pollInterval":    {DisplayName: "Poll Interval", Config: intCfg},
-			"notificationUrl": {DisplayName: "Notification URL", Computed: &feature.Computed{Template: `"https://dt.{{ .Env.name }}.{{ .Tenant.Name }}.nais.io/notify"`}},
-			// Computed secret: reads secret env slack_token.
-			"slackAlertUrl": {DisplayName: "Slack Alert URL", Description: "Derived from secret env slack_token", Computed: &feature.Computed{Template: `"https://hooks.slack.com/services/{{ .Env.slack_token }}/alerts"`}},
-		},
-		"kyverno": {
-			"webhookTimeout":    {DisplayName: "Webhook Timeout", Description: "Timeout in seconds", Config: intCfg},
-			"replicaCount":      {DisplayName: "Replica Count", Required: true, Config: intCfg},
-			"webhookSigningKey": {DisplayName: "Webhook Signing Key", Config: secret},
-			"webhookURL":        {DisplayName: "Webhook URL", Computed: &feature.Computed{Template: `"https://hooks.{{ .Env.name }}.{{ .Tenant.Name }}.example.com/kyverno"`}},
-			"envKind":           {DisplayName: "Environment Kind", Computed: &feature.Computed{Template: `"{{ .Env.kind }}"`}},
-			// Computed secret: reads secret config webhookSigningKey.
-			"signedWebhookURL": {DisplayName: "Signed Webhook URL", Description: "Derived from secret config webhookSigningKey", Computed: &feature.Computed{Template: `"https://hooks.{{ .Env.name }}.{{ .Tenant.Name }}.example.com/kyverno?sig={{ .Configs.webhookSigningKey }}"`}},
-		},
-		"aivenator": {
-			"aivenToken":   {DisplayName: "Aiven Token", Required: true, Config: secret},
-			"projectName":  {DisplayName: "Project Name", Required: true, Config: str},
-			"region":       {DisplayName: "Region", Config: str},
-			"adminEmail":   {DisplayName: "Admin Email", Config: str},
-			"serviceUrl":   {DisplayName: "Service URL", Computed: &feature.Computed{Template: `"https://aiven.{{ .Env.name }}.nais.io"`}},
-			"dashboardUrl": {DisplayName: "Dashboard URL", Computed: &feature.Computed{Template: `"https://aiven.{{ .Env.name }}.nais.io/dashboard"`}},
-			// Computed secret: reads secret env api_key.
-			"apiAuthHeader": {DisplayName: "API Auth Header", Description: "Derived from secret env api_key", Computed: &feature.Computed{Template: `"Bearer {{ .Env.api_key }}"`}},
-		},
-		"hookd": {
-			"webhookUrl":    {DisplayName: "Webhook URL", Required: true, Config: str},
-			"webhookSecret": {DisplayName: "Webhook Secret", Config: secret},
-			"port":          {DisplayName: "Port", Config: intCfg},
-			"githubAppId":   {DisplayName: "GitHub App ID", Required: true, Config: str},
-			"slackChannel":  {DisplayName: "Slack Channel", Config: str},
-			// Computed secret: reads secret config webhookSecret.
-			"signedCallback": {DisplayName: "Signed Callback URL", Description: "Derived from secret config webhookSecret", Computed: &feature.Computed{Template: `"{{ .Configs.webhookUrl }}?sig={{ .Configs.webhookSecret }}"`}},
+		"legacy-notifier": {
+			"webhookUrl": {DisplayName: "Webhook URL", Required: true, Config: str},
+			"apiToken":   {DisplayName: "API Token", Config: secret},
 		},
 	}
 
 	featureDefaults := map[string]map[string]any{
-		"naiserator": {
+		"ingress-controller": {
 			"replicas":     2,
 			"logLevel":     "info",
-			"featureFlags": `{"experimentalA":true,"rolloutPercent":25,"regions":["eu","us"]}`,
-			"extraEnv":     []string{"FOO=bar", "BAZ=qux"},
-			"motd":         "line one\nline two\nline three",
-			"allowedHosts": []string{},
+			"extraHeaders": []string{"X-Frame-Options=DENY", "X-Content-Type-Options=nosniff"},
 		},
-		"console": {
-			"adminEmail":    "admin@example.com",
-			"debugMode":     false,
-			"port":          3000,
-			"oauthClientId": "console-local",
-		},
-		"unleash": {
-			"instanceCount": 1,
-			"dbHost":        "db.unleash.local",
-			"dbName":        "unleash",
-			"metricsPath":   "/metrics",
-		},
-		"replicator": {
-			"syncInterval": "60",
-			"maxRetries":   3,
-			"concurrency":  4,
-			"logLevel":     "info",
-		},
-		"v13s": {
-			"dryRun":        false,
-			"scanInterval":  300,
-			"imageRegistry": "europe-north1-docker.pkg.dev/nais",
-		},
-		"dependencytrack": {
-			"apiUrl":       "https://dt.example.com",
-			"adminEmail":   "dt-admin@example.com",
-			"pollInterval": 600,
-		},
-		"kyverno": {
+		"policy-engine": {
+			"replicaCount":   2,
 			"webhookTimeout": 10,
-			"replicaCount":   3,
 		},
-		"aivenator": {
-			"projectName": "nais-aiven",
-			"region":      "europe-north1",
-			"adminEmail":  "aiven-admin@example.com",
+		"app-gateway": {
+			"port":      8080,
+			"debugMode": false,
 		},
-		"hookd": {
-			"webhookUrl":   "https://hookd.example.com/webhook",
-			"port":         8080,
-			"githubAppId":  "123456",
-			"slackChannel": "#deploys",
+		"metrics-collector": {
+			"scrapeInterval": 30,
+			"retentionDays":  14,
 		},
+		"legacy-notifier": {
+			"webhookUrl": "https://notify.example.com/legacy",
+		},
+	}
+
+	// Required secret configs seeded globally so every active feature passes
+	// config validation during reconciliation.
+	featureSecretKeys := map[string]string{
+		"ingress-controller": "tlsKey",
+		"policy-engine":      "signingKey",
+		"app-gateway":        "sessionSecret",
+		"metrics-collector":  "writeToken",
+		"legacy-notifier":    "apiToken",
 	}
 
 	featureDescriptions := map[string]string{
-		"naiserator":      "Kubernetes operator for NAIS applications",
-		"v13s":            "Vulnerability scanning and reporting",
-		"console":         "Web console for NAIS platform management",
-		"unleash":         "Feature toggle management service",
-		"replicator":      "Cross-namespace secret and configmap replication",
-		"dependencytrack": "Software composition analysis and dependency tracking",
-		"kyverno":         "Kubernetes policy engine",
-		"aivenator":       "Aiven service provisioning operator",
-		"hookd":           "GitHub deployment webhook handler",
+		"ingress-controller": "Cluster ingress routing and TLS termination",
+		"policy-engine":      "Admission policy validation for workloads",
+		"app-gateway":        "Application API gateway and session proxy",
+		"metrics-collector":  "Prometheus metrics scraping and remote write",
+		"legacy-notifier":    "Deprecated notification relay (decommissioned)",
 	}
 
 	featureDependencies := map[string][]string{
-		"console":         {"naiserator"},
-		"v13s":            {"dependencytrack"},
-		"hookd":           {"console"},
-		"unleash":         {"aivenator"},
-		"dependencytrack": {"naiserator"},
-		"replicator":      {"naiserator"},
-		"kyverno":         {"naiserator"},
-		"aivenator":       {"unleash"},
+		"app-gateway": {"ingress-controller"},
 	}
 
 	addAssignment := func(name, version string, target environment.Labels, kinds []environment.EnvironmentKind) {
 		seeder.AddAssignmentWithValues(name, version, target, kinds, featureValues[name], featureDefaults[name], featureDescriptions[name], featureDependencies[name]...)
 	}
 
-	naiseratorV := newVersion()
-	naiseratorOldV := newVersion()
-	naiseratorOld2V := newVersion()
-	v13sV := newVersion()
-	consoleV := newVersion()
-	consoleOldV := newVersion()
-	consoleOld2V := newVersion()
-	unleashV := newVersion()
-	replicatorV := newVersion()
-	dependencytrackV := newVersion()
-	naiseratorDevV := newVersion()
-	dependencytrackDevV := newVersion()
-	replicatorDevV := newVersion()
-	unleashDevV := newVersion()
-	kyvernoV := newVersion()
-	kyvernoOldV := newVersion()
-	kyvernoOld2V := newVersion()
+	// Seed older versions first so version history and superseding are visible.
+	addAssignment("ingress-controller", newVersion(), environment.Labels{"kind": "tenant"}, tenantOnly)
+	addAssignment("policy-engine", newVersion(), environment.Labels{}, allKinds)
 
-	// Seed older versions first; they get deactivated when the current versions
-	// are deployed to the same target, exercising the deactivation flow locally.
-	addAssignment("naiserator", naiseratorOld2V, environment.Labels{"kind": "tenant"}, tenantOnly)
-	addAssignment("naiserator", naiseratorOldV, environment.Labels{"kind": "tenant"}, tenantOnly)
-	addAssignment("kyverno", kyvernoOld2V, environment.Labels{}, all)
-	addAssignment("kyverno", kyvernoOldV, environment.Labels{}, all)
-	addAssignment("console", consoleOld2V, environment.Labels{"kind": "management"}, managementOnly)
-	addAssignment("console", consoleOldV, environment.Labels{"kind": "management"}, managementOnly)
+	// Current active assignments.
+	addAssignment("ingress-controller", newVersion(), environment.Labels{"kind": "tenant"}, tenantOnly)
+	addAssignment("ingress-controller", newVersion(), environment.Labels{"kind": "tenant", "tenant": "acme", "name": "dev"}, tenantOnly)
+	addAssignment("policy-engine", newVersion(), environment.Labels{}, allKinds)
+	addAssignment("app-gateway", newVersion(), environment.Labels{"kind": "tenant"}, tenantOnly)
+	addAssignment("metrics-collector", newVersion(), environment.Labels{"kind": "tenant", "tier": "prod"}, tenantOnly)
 
-	addAssignment("naiserator", naiseratorV, environment.Labels{"kind": "tenant"}, tenantOnly)
-	addAssignment("v13s", v13sV, environment.Labels{"kind": "management"}, managementOnly)
-	addAssignment("console", consoleV, environment.Labels{"kind": "management"}, managementOnly)
-	addAssignment("unleash", unleashV, environment.Labels{"kind": "management", "aiven": "enabled"}, managementOnly)
-	addAssignment("replicator", replicatorV, environment.Labels{"kind": "tenant", "tenant": "test-partner", "name": "prod"}, tenantOnly)
-	addAssignment("dependencytrack", dependencytrackV, environment.Labels{"kind": "tenant", "tenant": "test-partner", "name": "staging"}, tenantOnly)
-	addAssignment("naiserator", naiseratorDevV, environment.Labels{"kind": "tenant", "tenant": "dev-nais", "name": "dev"}, tenantOnly)
-	addAssignment("dependencytrack", dependencytrackDevV, environment.Labels{"kind": "tenant", "tenant": "dev-nais", "name": "dev"}, tenantOnly)
-	addAssignment("replicator", replicatorDevV, environment.Labels{"kind": "tenant", "tenant": "dev-nais", "name": "dev"}, tenantOnly)
-	addAssignment("unleash", unleashDevV, environment.Labels{"kind": "management", "tenant": "dev-nais"}, managementOnly)
-	addAssignment("kyverno", kyvernoV, environment.Labels{}, all)
+	// Decommissioned feature: seeded then deactivated below so it remains in
+	// the features table with 0 active assignments and orphaned releases.
+	addAssignment("legacy-notifier", newVersion(), environment.Labels{"kind": "tenant"}, tenantOnly)
 
-	ctx = auth.SetEmail(ctx, "tronghn@nais/fasit/123456789")
+	ctx = auth.SetEmail(ctx, "ci-bot@acme/platform/123456789")
 	if _, err := seeder.Seed(ctx); err != nil {
 		log.With("err", err).Error("fatal")
 		os.Exit(1)
@@ -439,10 +297,16 @@ func main() {
 
 	ctx = auth.SetEmail(ctx, "setup_local_env")
 
-	// Persist featureDefaults as configurations_global rows so that
-	// Required-field validation passes for features that ship chart defaults
-	// (the helm tab and deploy path both validate). In production these
-	// would typically be set by an operator via the UI.
+	// Deactivate legacy-notifier assignments so it shows up as unassigned with
+	// orphaned releases (seeded via FASIT_FAKE_NAISD_ORPHAN_RELEASES).
+	if legacyAssignments, err := featureassignment.ListByFeature(ctx, "legacy-notifier"); err == nil {
+		for _, fa := range legacyAssignments {
+			if _, err := featureassignment.Deactivate(ctx, fa.ID); err != nil {
+				log.With("err", err, "id", fa.ID).Error("deactivate legacy-notifier assignment")
+			}
+		}
+	}
+
 	for featureName, defaults := range featureDefaults {
 		for key, val := range defaults {
 			b, err := json.Marshal(val)
@@ -450,42 +314,45 @@ func main() {
 				log.With("err", err, "feature", featureName, "key", key).Error("marshal default")
 				continue
 			}
-			// Skip empty values: they wouldn't satisfy required-field validation,
-			// and seeding them as globals would mask the chart default in the UI,
-			// preventing the required-but-unset warning from rendering.
-			if isEmptyJSONValue(b) {
-				continue
-			}
 			if _, err := feature.CreateGlobalConfig(ctx, feature.NewConfiguration{
 				Feature: featureName,
 				Key:     key,
 				Value:   json.RawMessage(b),
-			}); err != nil {
-				if !strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
-					log.With("err", err, "feature", featureName, "key", key).Error("seed global default")
-				}
+			}); err != nil && !strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
+				log.With("err", err, "feature", featureName, "key", key).Error("seed global default")
 			}
 		}
 	}
 
-	// Features are enabled by default (absence from disabled_features = enabled).
-	// Disable one feature to get a DISABLED status row in the mix.
-	if err := feature.DisableFeature(ctx, envID("dev-nais", "dev"), "dependencytrack", "seeded as disabled for local dev"); err != nil {
-		log.With("err", err).Error("disable dependencytrack in dev-nais/dev")
+	for featureName, key := range featureSecretKeys {
+		b, err := json.Marshal("local-dev-" + featureName)
+		if err != nil {
+			log.With("err", err, "feature", featureName, "key", key).Error("marshal secret")
+			continue
+		}
+		if _, err := feature.CreateGlobalConfig(ctx, feature.NewConfiguration{
+			Feature: featureName,
+			Key:     key,
+			Value:   json.RawMessage(b),
+		}); err != nil && !strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
+			log.With("err", err, "feature", featureName, "key", key).Error("seed global secret")
+		}
 	}
 
-	// Sprinkle a couple of env-level config overrides on naiserator so the Config
-	// tab shows a mix of overridden / default rows (exercising the override-first sort).
+	// Disable one feature in one environment so DISABLED status is represented.
+	if err := feature.DisableFeature(ctx, envID("globex", "dev"), "app-gateway", "disabled during local gateway testing"); err != nil {
+		log.With("err", err).Error("disable app-gateway in globex/dev")
+	}
+
+	// Environment-level config overrides + one stale key for the Config UI.
 	overrides := []struct {
 		tenant, env, feature, key string
 		value                     string
 	}{
-		{"dev-nais", "dev", "naiserator", "replicas", `5`},
-		{"dev-nais", "dev", "naiserator", "featureFlags", `"{\"experimentalA\":false,\"rolloutPercent\":100,\"regions\":[\"eu\"]}"`},
-		{"test-partner", "prod", "naiserator", "logLevel", `"debug"`},
-		{"test-partner", "prod", "naiserator", "apiKey", `"override-secret-naiserator-prod"`},
-		{"dev-nais", "dev", "unleash", "dbHost", `"db-override.dev.local"`},
-		{"test-partner", "dev", "console", "port", `4000`},
+		{"acme", "dev", "ingress-controller", "replicas", `4`},
+		{"acme", "dev", "ingress-controller", "logLevel", `"debug"`},
+		{"acme", "dev", "ingress-controller", "legacyProxyTimeout", `"30s"`},
+		{"globex", "prod", "app-gateway", "port", `9090`},
 	}
 	for _, o := range overrides {
 		id := envID(o.tenant, o.env)
@@ -494,56 +361,14 @@ func main() {
 			Feature:       o.feature,
 			Key:           o.key,
 			Value:         json.RawMessage(o.value),
-		}); err != nil {
+		}); err != nil && !strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
 			log.With("err", err, "feature", o.feature, "key", o.key, "tenant", o.tenant, "env", o.env).Error("seed override")
 		}
 	}
 
-	// Seed a couple of orphaned env overrides: keys that are NOT declared in the
-	// feature's current Values (e.g. left over after a rename). These exercise the
-	// "Stale values" section on the environment feature page.
-	orphans := []struct {
-		tenant, env, feature, key string
-		value                     string
-	}{
-		{"dev-nais", "dev", "naiserator", "legacyApiToken", `"stale-should-be-deleted"`},
-		{"dev-nais", "dev", "naiserator", "old-subchart.endpoint", `"https://old.example/legacy"`},
-	}
-	for _, o := range orphans {
-		id := envID(o.tenant, o.env)
-		if _, err := feature.CreateEnvConfig(ctx, feature.NewConfiguration{
-			EnvironmentID: &id,
-			Feature:       o.feature,
-			Key:           o.key,
-			Value:         json.RawMessage(o.value),
-		}); err != nil {
-			log.With("err", err, "feature", o.feature, "key", o.key, "tenant", o.tenant, "env", o.env).Error("seed orphan override")
-		}
-	}
-
-	// Seed additional audit log entries to exercise the full range of actions
-	// and make the audit tab useful during local development.
-	{
-		// Simulate different actors performing actions
-		actors := []string{"johnny@nais.io", "terje@nais.io", "system:naisd", "setup_local_env"}
-
-		// Enable a previously disabled feature (re-enable dependencytrack in a different env)
-		devNaisDev := envID("dev-nais", "dev")
-		_ = feature.EnableFeature(ctx, devNaisDev, "dependencytrack")
-		// Then disable it again with a different reason (generates disable+enable+disable sequence)
-		_ = feature.DisableFeature(ctx, devNaisDev, "dependencytrack", "re-disabled after testing: broken metrics endpoint")
-
-		// Update environment labels (exercises SetLabels audit)
-		ctx = auth.SetEmail(ctx, actors[1])
-		testPartnerDev := envID("test-partner", "dev")
-		_ = environment.SetLabels(ctx, testPartnerDev, environment.Labels{
-			"monitoring": "enabled",
-			"tier":       "development",
-		})
-
-		// Update a config value (exercises ActionUpdated for configs)
-		ctx = auth.SetEmail(ctx, actors[0])
-		confs, _ := feature.GetGlobalConfig(ctx, "naiserator")
+	// Seed a couple of representative audit entries from fictional operators.
+	ctx = auth.SetEmail(ctx, "alice@example.com")
+	if confs, err := feature.GetGlobalConfig(ctx, "ingress-controller"); err == nil {
 		for _, c := range confs {
 			if c.Key == "logLevel" {
 				_, _ = feature.UpdateConfig(ctx, c.ID, feature.UpdateConfiguration{
@@ -552,42 +377,13 @@ func main() {
 				break
 			}
 		}
-
-		// Delete a config (exercises ActionDeleted for configs)
-		ctx = auth.SetEmail(ctx, actors[1])
-		confs, _ = feature.GetGlobalConfig(ctx, "hookd")
-		for _, c := range confs {
-			if c.Key == "slackChannel" {
-				_ = feature.DeleteConfig(ctx, c.ID)
-				break
-			}
-		}
-
-		// Delete an environment value
-		ctx = auth.SetEmail(ctx, actors[2])
-		testPartnerProd := envID("test-partner", "prod")
-		_ = environment.DeleteEnvironmentValue(ctx, testPartnerProd, "updated_at")
-
-		// Restore actor for the rest of the seeder
-		ctx = auth.SetEmail(ctx, "setup_local_env")
 	}
-}
 
-func isEmptyJSONValue(b []byte) bool {
-	var v any
-	if err := json.Unmarshal(b, &v); err != nil {
-		return false
-	}
-	switch typed := v.(type) {
-	case nil:
-		return true
-	case string:
-		return typed == ""
-	case []any:
-		return len(typed) == 0
-	case map[string]any:
-		return len(typed) == 0
-	default:
-		return false
-	}
+	ctx = auth.SetEmail(ctx, "bob@example.com")
+	_ = environment.SetLabels(ctx, envID("acme", "dev"), environment.Labels{
+		"kind":   "tenant",
+		"tier":   "dev",
+		"region": "eu",
+	})
+	_ = environment.DeleteEnvironmentValue(ctx, envID("acme", "prod"), "region")
 }

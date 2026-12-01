@@ -190,8 +190,8 @@ func FeatureVersions(ctx context.Context, name string) ([]FeatureVersion, error)
 	return ret, nil
 }
 
-func ListActiveFeatures(ctx context.Context) ([]FeatureSummary, error) {
-	rows, err := querier(ctx).ListActiveFeatures(ctx)
+func ListFeatures(ctx context.Context) ([]FeatureSummary, error) {
+	rows, err := querier(ctx).ListFeatures(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -199,9 +199,11 @@ func ListActiveFeatures(ctx context.Context) ([]FeatureSummary, error) {
 	ret := make([]FeatureSummary, len(rows))
 	for i, row := range rows {
 		ret[i] = FeatureSummary{
-			Name:        row.Name,
-			Description: row.Description,
-			Source:      row.Source,
+			Name:              row.Name,
+			Description:       row.Description,
+			Source:            row.Source,
+			ActiveAssignments: int(row.ActiveAssignments),
+			OrphanedReleases:  int(row.OrphanedReleases),
 		}
 	}
 	return ret, nil

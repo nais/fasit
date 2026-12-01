@@ -65,38 +65,78 @@ func (q *Queries) FeatureVersions(ctx context.Context, featureName string) ([]Fe
 	return items, nil
 }
 
-const listActiveFeatures = `-- name: ListActiveFeatures :many
-SELECT DISTINCT ON (d.feature_name)
-	fd.name,
-	fd.description,
-	fd.source
+const listFeatures = `-- name: ListFeatures :many
+WITH active_counts AS (
+	SELECT
+		feature_name,
+		COUNT(*)::INT AS n
+	FROM
+		feature_assignments
+	WHERE
+		active = TRUE
+	GROUP BY
+		feature_name
+),
+orphan_counts AS (
+	SELECT
+		rs.feature,
+		COUNT(*)::INT AS n
+	FROM
+		release_statuses rs
+		JOIN environments e ON e.id = rs.environment_id
+	WHERE
+		NOT EXISTS (
+			SELECT
+				1
+			FROM
+				feature_assignments fa
+			WHERE
+				fa.feature_name = rs.feature
+				AND fa.active = TRUE
+				AND e.labels @> fa.target)
+		GROUP BY
+			rs.feature
+)
+SELECT
+	f.name,
+	COALESCE(fd.description, '')::TEXT AS description,
+	COALESCE(fd.source, '')::TEXT AS source,
+	COALESCE(ac.n, 0)::INT AS active_assignments,
+	COALESCE(oc.n, 0)::INT AS orphaned_releases
 FROM
-	feature_assignments d
-	JOIN feature_data fd ON d.feature_name = fd.name
-		AND d.version = fd.version
-WHERE
-	d.active = TRUE
+	features f
+	LEFT JOIN feature_data fd ON fd.name = f.name
+		AND fd.version = f.latest_version
+	LEFT JOIN active_counts ac ON ac.feature_name = f.name
+	LEFT JOIN orphan_counts oc ON oc.feature = f.name
 ORDER BY
-	d.feature_name,
-	d.created DESC
+	f.name
 `
 
-type ListActiveFeaturesRow struct {
-	Name        string
-	Description string
-	Source      string
+type ListFeaturesRow struct {
+	Name              string
+	Description       string
+	Source            string
+	ActiveAssignments int32
+	OrphanedReleases  int32
 }
 
-func (q *Queries) ListActiveFeatures(ctx context.Context) ([]ListActiveFeaturesRow, error) {
-	rows, err := q.db.Query(ctx, listActiveFeatures)
+func (q *Queries) ListFeatures(ctx context.Context) ([]ListFeaturesRow, error) {
+	rows, err := q.db.Query(ctx, listFeatures)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListActiveFeaturesRow{}
+	items := []ListFeaturesRow{}
 	for rows.Next() {
-		var i ListActiveFeaturesRow
-		if err := rows.Scan(&i.Name, &i.Description, &i.Source); err != nil {
+		var i ListFeaturesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Description,
+			&i.Source,
+			&i.ActiveAssignments,
+			&i.OrphanedReleases,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
