@@ -10,9 +10,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 )
+
+const oidcDiscoveryTimeout = 10 * time.Second
 
 const GitHubOIDCIssuer = "https://token.actions.githubusercontent.com"
 
@@ -65,27 +69,24 @@ type zitadelClaims struct {
 }
 
 type zitadelVerifier struct {
-	issuer   string
-	orgID    string
+	issuer    string
+	projectID string
+	orgID     string
+
+	mu       sync.Mutex
 	verifier *oidc.IDTokenVerifier
 }
 
-func NewZitadelVerifier(ctx context.Context, cfg ZitadelConfig) (BearerVerifier, error) {
-	if cfg.Issuer == "" || cfg.ProjectID == "" || cfg.OrgID == "" {
+func NewZitadelVerifier(cfg ZitadelConfig) (BearerVerifier, error) {
+	issuer := strings.TrimRight(cfg.Issuer, "/")
+	if issuer == "" || cfg.ProjectID == "" || cfg.OrgID == "" {
 		return nil, fmt.Errorf("zitadel issuer, project ID and org ID must all be set")
 	}
 
-	provider, err := oidc.NewProvider(ctx, cfg.Issuer)
-	if err != nil {
-		return nil, fmt.Errorf("init zitadel oidc provider: %w", err)
-	}
-
 	return &zitadelVerifier{
-		issuer: cfg.Issuer,
-		orgID:  cfg.OrgID,
-		verifier: provider.Verifier(&oidc.Config{
-			ClientID: cfg.ProjectID,
-		}),
+		issuer:    issuer,
+		projectID: cfg.ProjectID,
+		orgID:     cfg.OrgID,
 	}, nil
 }
 
@@ -93,8 +94,33 @@ func (v *zitadelVerifier) Issuer() string {
 	return v.issuer
 }
 
+func (v *zitadelVerifier) getVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.verifier != nil {
+		return v.verifier, nil
+	}
+
+	discoveryCtx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
+	defer cancel()
+
+	provider, err := oidc.NewProvider(discoveryCtx, v.issuer)
+	if err != nil {
+		return nil, fmt.Errorf("init zitadel oidc provider: %w", err)
+	}
+	v.verifier = provider.Verifier(&oidc.Config{
+		ClientID: v.projectID,
+	})
+	return v.verifier, nil
+}
+
 func (v *zitadelVerifier) Verify(ctx context.Context, rawToken string) (Principal, error) {
-	token, err := v.verifier.Verify(ctx, rawToken)
+	verifier, err := v.getVerifier(ctx)
+	if err != nil {
+		return Principal{}, &tokenAuthError{status: http.StatusServiceUnavailable, msg: "authentication provider unavailable", err: err}
+	}
+
+	token, err := verifier.Verify(ctx, rawToken)
 	if err != nil {
 		return Principal{}, &tokenAuthError{status: http.StatusUnauthorized, msg: "invalid token", err: err}
 	}
@@ -128,24 +154,23 @@ type githubOIDCClaims struct {
 
 type githubOIDCVerifier struct {
 	allowedOwner string
-	verifier     *oidc.IDTokenVerifier
+	audience     string
+
+	mu       sync.Mutex
+	verifier *oidc.IDTokenVerifier
 }
 
-func NewGitHubOIDCVerifier(ctx context.Context, allowedOwner string) (BearerVerifier, error) {
+func NewGitHubOIDCVerifier(allowedOwner, audience string) (BearerVerifier, error) {
 	if allowedOwner == "" {
 		return nil, fmt.Errorf("github oidc allowed owner must be set")
 	}
-
-	provider, err := oidc.NewProvider(ctx, GitHubOIDCIssuer)
-	if err != nil {
-		return nil, fmt.Errorf("init github oidc provider: %w", err)
+	if audience == "" {
+		return nil, fmt.Errorf("github oidc audience must be set")
 	}
 
 	return &githubOIDCVerifier{
 		allowedOwner: allowedOwner,
-		verifier: provider.Verifier(&oidc.Config{
-			SkipClientIDCheck: true,
-		}),
+		audience:     audience,
 	}, nil
 }
 
@@ -153,8 +178,33 @@ func (v *githubOIDCVerifier) Issuer() string {
 	return GitHubOIDCIssuer
 }
 
+func (v *githubOIDCVerifier) getVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.verifier != nil {
+		return v.verifier, nil
+	}
+
+	discoveryCtx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
+	defer cancel()
+
+	provider, err := oidc.NewProvider(discoveryCtx, GitHubOIDCIssuer)
+	if err != nil {
+		return nil, fmt.Errorf("init github oidc provider: %w", err)
+	}
+	v.verifier = provider.Verifier(&oidc.Config{
+		ClientID: v.audience,
+	})
+	return v.verifier, nil
+}
+
 func (v *githubOIDCVerifier) Verify(ctx context.Context, rawToken string) (Principal, error) {
-	token, err := v.verifier.Verify(ctx, rawToken)
+	verifier, err := v.getVerifier(ctx)
+	if err != nil {
+		return Principal{}, &tokenAuthError{status: http.StatusServiceUnavailable, msg: "authentication provider unavailable", err: err}
+	}
+
+	token, err := verifier.Verify(ctx, rawToken)
 	if err != nil {
 		return Principal{}, &tokenAuthError{status: http.StatusUnauthorized, msg: "invalid token", err: err}
 	}
@@ -166,6 +216,9 @@ func (v *githubOIDCVerifier) Verify(ctx context.Context, rawToken string) (Princ
 
 	if claims.Owner != v.allowedOwner {
 		return Principal{}, &tokenAuthError{status: http.StatusForbidden, msg: "forbidden"}
+	}
+	if claims.Actor == "" || claims.Repository == "" || claims.RunID == "" {
+		return Principal{}, &tokenAuthError{status: http.StatusUnauthorized, msg: "invalid token claims"}
 	}
 
 	actor := claims.Actor + "@" + claims.Repository + "/" + claims.RunID
@@ -182,6 +235,9 @@ func NewBearerMiddleware(verifiers []BearerVerifier, log *slog.Logger) (func(htt
 		if v == nil || v.Issuer() == "" {
 			return nil, fmt.Errorf("bearer verifier must have a non-empty issuer")
 		}
+		if _, exists := byIssuer[v.Issuer()]; exists {
+			return nil, fmt.Errorf("duplicate bearer verifier for issuer %q", v.Issuer())
+		}
 		byIssuer[v.Issuer()] = v
 	}
 
@@ -191,20 +247,21 @@ func NewBearerMiddleware(verifiers []BearerVerifier, log *slog.Logger) (func(htt
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			rawToken, ok := parseBearerToken(r.Header.Get("Authorization"))
 			if !ok {
+				authLog.With("method", r.Method, "path", r.URL.Path).Warn("missing or invalid authorization header")
 				writeAuthError(w, http.StatusUnauthorized, "missing or invalid authorization header", authLog)
 				return
 			}
 
 			issuer, err := peekJWTIssuer(rawToken)
 			if err != nil {
-				authLog.With("err", err).Debug("parse bearer token issuer")
+				authLog.With("err", err, "method", r.Method, "path", r.URL.Path).Warn("parse bearer token issuer")
 				writeAuthError(w, http.StatusUnauthorized, "invalid token", authLog)
 				return
 			}
 
 			verifier, ok := byIssuer[issuer]
 			if !ok {
-				authLog.With("issuer", issuer).Warn("token issuer not configured")
+				authLog.With("issuer", issuer, "method", r.Method, "path", r.URL.Path).Warn("token issuer not configured")
 				writeAuthError(w, http.StatusUnauthorized, "unsupported token issuer", authLog)
 				return
 			}
@@ -218,7 +275,7 @@ func NewBearerMiddleware(verifiers []BearerVerifier, log *slog.Logger) (func(htt
 					status = authErr.status
 					msg = authErr.msg
 				}
-				authLog.With("err", err, "issuer", issuer).Debug("bearer token verification failed")
+				authLog.With("err", err, "issuer", issuer, "status", status, "method", r.Method, "path", r.URL.Path).Warn("bearer token verification failed")
 				writeAuthError(w, status, msg, authLog)
 				return
 			}
@@ -307,6 +364,9 @@ func peekJWTIssuer(rawToken string) (string, error) {
 }
 
 func writeAuthError(w http.ResponseWriter, status int, msg string, log *slog.Logger) {
+	if status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(map[string]string{"error": msg}); err != nil {

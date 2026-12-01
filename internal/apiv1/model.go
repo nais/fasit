@@ -28,12 +28,11 @@ type Feature struct {
 }
 
 type FeatureVersion struct {
-	Version      string                  `json:"version"`
-	Chart        string                  `json:"chart"`
-	Description  string                  `json:"description"`
-	Source       string                  `json:"source"`
-	Kinds        []types.EnvironmentKind `json:"kinds"`
-	LastAssigned *time.Time              `json:"last_assigned,omitempty"`
+	Version      string     `json:"version"`
+	Chart        string     `json:"chart"`
+	Description  string     `json:"description"`
+	Source       string     `json:"source"`
+	LastAssigned *time.Time `json:"last_assigned,omitempty"`
 }
 
 type FeatureEnvironmentStatus struct {

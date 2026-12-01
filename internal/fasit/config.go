@@ -21,6 +21,7 @@ type Config struct {
 	ZitadelIssuer             string `env:"ZITADEL_ISSUER"`
 	ZitadelProjectID          string `env:"ZITADEL_PROJECT_ID"`
 	ZitadelOrgID              string `env:"ZITADEL_ORG_ID"`
+	GitHubOIDCAudience        string `env:"GITHUB_OIDC_AUDIENCE,default=https://fasit-api.nais.io"`
 	SlackAPIToken             string `env:"SLACK_API_TOKEN"`
 	SlackChannelFeatureAlerts string `env:"SLACK_CHANNEL_FEATURE_ALERTS"`
 

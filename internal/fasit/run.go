@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -197,14 +198,12 @@ func Run(ctx context.Context) error {
 		}
 	}()
 
-	if apiHTTPServer != nil {
-		go func() {
-			log.With("addr", "http://"+cfg.APIHTTPBindAddress+"/api/v1").Info("api listening")
-			if err := apiHTTPServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.With("err", err).Error("running api server")
-			}
-		}()
-	}
+	go func() {
+		log.With("addr", "http://"+cfg.APIHTTPBindAddress+"/api/v1").Info("api listening")
+		if err := apiHTTPServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.With("err", err).Error("running api server")
+		}
+	}()
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 	defer cancel()
@@ -215,14 +214,21 @@ func Run(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if err := httpServer.Shutdown(timeoutCtx); err != nil {
-		log.With("err", err).Error("shutting down server")
-	}
-	if apiHTTPServer != nil {
+	var shutdownWG sync.WaitGroup
+	shutdownWG.Add(2)
+	go func() {
+		defer shutdownWG.Done()
+		if err := httpServer.Shutdown(timeoutCtx); err != nil {
+			log.With("err", err).Error("shutting down server")
+		}
+	}()
+	go func() {
+		defer shutdownWG.Done()
 		if err := apiHTTPServer.Shutdown(timeoutCtx); err != nil {
 			log.With("err", err).Error("shutting down api server")
 		}
-	}
+	}()
+	shutdownWG.Wait()
 
 	return nil
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -16,6 +18,11 @@ import (
 	"github.com/nais/fasit/internal/featureassignment"
 	"github.com/nais/fasit/internal/model"
 	"github.com/nais/fasit/internal/reconciler"
+)
+
+const (
+	maxCreateAssignmentBodyBytes = 1 << 20
+	createAssignmentTimeout      = 2 * time.Minute
 )
 
 type Handler struct {
@@ -120,16 +127,11 @@ func (h *Handler) ListFeatureVersions(w http.ResponseWriter, r *http.Request) {
 
 	versions := make([]FeatureVersion, 0, len(versionRows))
 	for _, v := range versionRows {
-		kinds := v.Kinds
-		if kinds == nil {
-			kinds = []types.EnvironmentKind{}
-		}
 		fv := FeatureVersion{
 			Version:     v.Version,
 			Chart:       v.Chart,
 			Description: v.Description,
 			Source:      v.Source,
-			Kinds:       kinds,
 		}
 		if v.LastAssigned.Year() > 1 {
 			ts := v.LastAssigned
@@ -256,7 +258,7 @@ func (h *Handler) ListFeatureEnvironments(w http.ResponseWriter, r *http.Request
 	for _, d := range decisionRows {
 		decisions[pairKey{assignmentID: d.FeatureAssignmentID, envID: d.EnvironmentID}] = DecisionStatus{
 			Action:    d.Action,
-			Message:   d.Message,
+			Message:   sanitizeDecisionMessage(d.Action, d.Message),
 			DecidedAt: d.Created,
 		}
 	}
@@ -368,9 +370,18 @@ func (h *Handler) GetAssignment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxCreateAssignmentBodyBytes)
+
 	var body CreateAssignmentRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		h.log.With("err", err).Warn("decode create assignment request")
+		h.writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		h.writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 
@@ -385,9 +396,11 @@ func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Use the program context rather than the request context so chart download
-	// and assignment creation are not aborted if the caller disconnects.
-	ctx := auth.SetEmail(h.programContext, auth.GetEmail(r.Context()))
+	// Use a bounded derivative of programContext rather than r.Context() so
+	// chart download and assignment creation are not aborted if the caller disconnects.
+	ctx, cancel := context.WithTimeout(h.programContext, createAssignmentTimeout)
+	defer cancel()
+	ctx = auth.SetEmail(ctx, auth.GetEmail(r.Context()))
 
 	assignmentID, featureName, err := featureassignment.Create(ctx, featureassignment.CreateFeatureAssignment{
 		Chart:       body.Chart,
@@ -398,6 +411,10 @@ func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		h.log.With("err", err).Error("create assignment")
+		if errors.Is(err, context.DeadlineExceeded) {
+			h.writeError(w, http.StatusGatewayTimeout, "assignment creation timed out")
+			return
+		}
 		h.writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -425,11 +442,9 @@ func (h *Handler) writeError(w http.ResponseWriter, status int, msg string) {
 func environmentFromRow(row sqlgen.ListEnvironmentsRow) (Environment, error) {
 	var gcpProjectID *string
 	if len(row.GcpProjectID) > 0 {
-		var value string
-		if err := json.Unmarshal(row.GcpProjectID, &value); err != nil {
+		if err := json.Unmarshal(row.GcpProjectID, &gcpProjectID); err != nil {
 			return Environment{}, err
 		}
-		gcpProjectID = &value
 	}
 
 	labels := map[string]string(row.Labels)
@@ -446,6 +461,15 @@ func environmentFromRow(row sqlgen.ListEnvironmentsRow) (Environment, error) {
 		Reconcile:    row.Reconcile,
 		GCPProjectID: gcpProjectID,
 	}, nil
+}
+
+// sanitizeDecisionMessage strips raw template render diagnostics that may
+// embed secret values from chart config or environment values.
+func sanitizeDecisionMessage(action, message string) string {
+	if action == string(reconciler.ActionFailRender) {
+		return "template render failed"
+	}
+	return message
 }
 
 func winningAssignment(envLabels types.EnvironmentLabels, assignments []sqlgen.ListActiveAssignmentsRow) (sqlgen.ListActiveAssignmentsRow, bool) {
@@ -465,7 +489,8 @@ func winningAssignment(envLabels types.EnvironmentLabels, assignments []sqlgen.L
 
 func labelsContain(envLabels, target map[string]string) bool {
 	for k, v := range target {
-		if envLabels[k] != v {
+		val, ok := envLabels[k]
+		if !ok || val != v {
 			return false
 		}
 	}

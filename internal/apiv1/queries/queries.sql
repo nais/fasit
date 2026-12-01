@@ -70,7 +70,6 @@ SELECT
 	fd.chart,
 	COALESCE(fd.description, '')::TEXT AS description,
 	COALESCE(fd.source, '')::TEXT AS source,
-	fd.kinds,
 	MAX(COALESCE(fa.created, '0001-01-01 00:00:00+00'))::TIMESTAMPTZ AS last_assigned
 FROM
 	feature_data fd
@@ -82,8 +81,7 @@ GROUP BY
 	fd.version,
 	fd.chart,
 	fd.description,
-	fd.source,
-	fd.kinds
+	fd.source
 ORDER BY
 	MAX(COALESCE(fa.created, '0001-01-01 00:00:00+00')) DESC,
 	fd.version DESC;
