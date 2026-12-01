@@ -30,6 +30,8 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: http-api
+              containerPort: 8081
             - name: grpc
               containerPort: 4444
             - name: grpc-fasitd

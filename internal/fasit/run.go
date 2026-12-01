@@ -185,12 +185,26 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("error creating http server: %w", err)
 	}
 
+	apiHTTPServer, err := newAPIHTTPServer(serverCtx, loadContext, pool, cfg, log)
+	if err != nil {
+		return fmt.Errorf("error creating api http server: %w", err)
+	}
+
 	go func() {
 		log.With("addr", "http://"+cfg.HTTPBindAddress+"/").Info("listening")
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.With("err", err).Error("running server")
 		}
 	}()
+
+	if apiHTTPServer != nil {
+		go func() {
+			log.With("addr", "http://"+cfg.APIHTTPBindAddress+"/api/v1").Info("api listening")
+			if err := apiHTTPServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.With("err", err).Error("running api server")
+			}
+		}()
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 	defer cancel()
@@ -203,6 +217,11 @@ func Run(ctx context.Context) error {
 
 	if err := httpServer.Shutdown(timeoutCtx); err != nil {
 		log.With("err", err).Error("shutting down server")
+	}
+	if apiHTTPServer != nil {
+		if err := apiHTTPServer.Shutdown(timeoutCtx); err != nil {
+			log.With("err", err).Error("shutting down api server")
+		}
 	}
 
 	return nil
