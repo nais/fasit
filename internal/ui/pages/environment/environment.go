@@ -14,6 +14,7 @@ import (
 	"github.com/nais/fasit/internal/audit"
 	"github.com/nais/fasit/internal/auth"
 	envpkg "github.com/nais/fasit/internal/environment"
+	"github.com/nais/fasit/internal/fasitd"
 	featurepkg "github.com/nais/fasit/internal/feature"
 	"github.com/nais/fasit/internal/featureassignment"
 	"github.com/nais/fasit/internal/naisdstatus"
@@ -21,6 +22,7 @@ import (
 	"github.com/nais/fasit/internal/ui/breadcrumb"
 	"github.com/nais/fasit/internal/ui/components"
 	"github.com/nais/fasit/internal/ui/layout"
+	fasitdpage "github.com/nais/fasit/internal/ui/pages/fasitd"
 	"github.com/nais/fasit/internal/ui/uidata"
 	"github.com/nais/fasit/internal/ui/view"
 	g "maragu.dev/gomponents"
@@ -72,9 +74,10 @@ const (
 	environmentTabFeatures = "features"
 	environmentTabValues   = "values"
 	environmentTabHelm     = "helm"
+	environmentTabFasitd   = "fasitd"
 )
 
-func Handler(renderPage RenderPage) http.HandlerFunc {
+func Handler(renderPage RenderPage, fasitdStatus fasitd.StatusSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tenantSlug := chi.URLParam(r, "tenant")
 		envName := chi.URLParam(r, "env")
@@ -144,14 +147,32 @@ func Handler(renderPage RenderPage) http.HandlerFunc {
 			return
 		}
 
+		envCrumb := breadcrumb.EnvironmentWithSwitcher(tenant.Name, env.Name, toEnvironmentNavs(tenantEnvs))
+		preserveTab(envCrumb.Alternatives, activeTab)
+		crumbs := []breadcrumb.Crumb{
+			breadcrumb.Environments(),
+			tenantCrumb(tenant.Name, toTenantNavs(allTenants)),
+			envCrumb,
+		}
+		gcpProjectID := gcpProjectIDFromValues(envValues)
+		userEmail := auth.GetEmail(r.Context())
+
+		var content g.Node
+		if activeTab == environmentTabFasitd {
+			ov, err := fasitdStatus.EnvironmentOverview(r.Context(), fasitd.EnvironmentRef{ID: env.ID, Tenant: tenant.Name, Environment: env.Name})
+			if err != nil {
+				http.Error(w, "Failed to load fasitd status: "+err.Error(), http.StatusInternalServerError)
+				return
+			}
+			content = environmentShell(crumbs, activeTab, tenant, environment, labels, gcpProjectID, userEmail, countOrphans(releaseRows), health, fasitdpage.EnvironmentContent(ov))
+		} else {
+			content = page(crumbs, activeTab, tenant, environment, labels, envValues, valueRefs, gcpProjectID, userEmail, featureRows, releaseRows, health)
+		}
+
 		renderPage(w, r, layout.Props{
 			Title:       tenant.Name + " / " + env.Name,
 			CurrentPage: components.PageEnvironments,
-			Content: page([]breadcrumb.Crumb{
-				breadcrumb.Environments(),
-				tenantCrumb(tenant.Name, toTenantNavs(allTenants)),
-				breadcrumb.EnvironmentWithSwitcher(tenant.Name, env.Name, toEnvironmentNavs(tenantEnvs)),
-			}, activeTab, tenant, environment, labels, envValues, valueRefs, gcpProjectIDFromValues(envValues), auth.GetEmail(r.Context()), featureRows, releaseRows, health),
+			Content:     content,
 		})
 	}
 }
@@ -288,7 +309,7 @@ func loadEnvironmentFeatureRows(ctx context.Context, env *envpkg.Environment) ([
 
 func environmentTab(tab string) string {
 	switch tab {
-	case environmentTabDetails, environmentTabValues, environmentTabFeatures, environmentTabHelm:
+	case environmentTabDetails, environmentTabValues, environmentTabFeatures, environmentTabHelm, environmentTabFasitd:
 		return tab
 	default:
 		return environmentTabFeatures
@@ -336,18 +357,21 @@ func loadEnvironmentHealth(ctx context.Context, environmentID uuid.UUID) (enviro
 	return environmentHealth{ReportedAt: health.ReportedAt, HasReport: true}, nil
 }
 
-func page(breadcrumbs []breadcrumb.Crumb, activeTab string, tenant *envpkg.Tenant, environment *Environment, labels map[string]string, envValues []*envpkg.EnvironmentValue, valueRefs map[string][]string, gcpProjectID string, userEmail string, features []environmentFeatureRow, releases []releaseRow, health environmentHealth) g.Node {
+func environmentShell(breadcrumbs []breadcrumb.Crumb, activeTab string, tenant *envpkg.Tenant, environment *Environment, labels map[string]string, gcpProjectID string, userEmail string, orphanCount int, health environmentHealth, mainContent ...g.Node) g.Node {
 	summaryNodes := environmentSummaryNodes(environment, labels, gcpProjectID, userEmail, health)
-	orphanCount := countOrphans(releases)
 	return h.Div(
 		h.Class("container"),
 		environmentSidebar(tenant.Name, environment.Name, activeTab, orphanCount),
 		components.Breadcrumbs(breadcrumbs, summaryNodes...),
-		h.Main(
-			h.Class("main-content"),
-			naisdBootstrapCard(tenant, environment, gcpProjectID, health),
-			environmentTabContent(activeTab, tenant, environment, labels, envValues, valueRefs, gcpProjectID, userEmail, features, releases, health),
-		),
+		h.Main(append([]g.Node{h.Class("main-content")}, mainContent...)...),
+	)
+}
+
+func page(breadcrumbs []breadcrumb.Crumb, activeTab string, tenant *envpkg.Tenant, environment *Environment, labels map[string]string, envValues []*envpkg.EnvironmentValue, valueRefs map[string][]string, gcpProjectID string, userEmail string, features []environmentFeatureRow, releases []releaseRow, health environmentHealth) g.Node {
+	return environmentShell(
+		breadcrumbs, activeTab, tenant, environment, labels, gcpProjectID, userEmail, countOrphans(releases), health,
+		naisdBootstrapCard(tenant, environment, gcpProjectID, health),
+		environmentTabContent(activeTab, tenant, environment, labels, envValues, valueRefs, gcpProjectID, userEmail, features, releases, health),
 	)
 }
 
@@ -374,6 +398,7 @@ func environmentSidebar(tenantName, environmentName, activeTab string, orphanCou
 				environmentNavItem(base+"?tab=features", g.Text("Features"), activeTab == environmentTabFeatures),
 				environmentNavItem(base+"?tab=values", g.Text("Values"), activeTab == environmentTabValues),
 				environmentNavItem(base+"?tab=helm", helmLabel, activeTab == environmentTabHelm),
+				environmentNavItem(base+"?tab=fasitd", g.Text("fasitd"), activeTab == environmentTabFasitd),
 				environmentNavItem(base+"?tab=details", g.Text("Details"), activeTab == environmentTabDetails),
 			),
 		),
@@ -661,7 +686,7 @@ func environmentFeaturesCard(tenantName, environmentName string, features []envi
 					return h.Tr(
 						h.Td(h.A(h.Href("/features/"+feature.Name+"/envs/"+tenantName+"/"+environmentName), g.Text(feature.Name))),
 						statusCell,
-						h.Td(textOrMuted(feature.Version, "unknown")),
+						h.Td(view.TextOrMuted(feature.Version, "unknown")),
 						view.TimeCell(feature.LastSuccessful),
 					)
 				}))),
@@ -702,7 +727,7 @@ func helmReleasesCard(tenantName, environmentName string, releases []releaseRow)
 					return h.Tr(
 						nameCell,
 						h.Td(g.Text(release.Status)),
-						h.Td(textOrMuted(release.Version, "unknown")),
+						h.Td(view.TextOrMuted(release.Version, "unknown")),
 						view.TimeCell(release.LastDeployed),
 						view.TimeCell(release.LastModified),
 						view.TimeCell(release.Created),
@@ -727,11 +752,4 @@ func uninstallCell(tenantName, environmentName string, release releaseRow) g.Nod
 		g.Attr("onsubmit", "return confirm('Uninstall "+release.Name+" from "+tenantName+"/"+environmentName+"? This runs helm uninstall in the environment.')"),
 		h.Button(h.Type("submit"), h.Class("btn btn-danger btn-sm"), g.Text("Uninstall")),
 	)
-}
-
-func textOrMuted(value, fallback string) g.Node {
-	if value == "" {
-		return h.Span(h.Class("text-muted"), g.Text(fallback))
-	}
-	return g.Text(value)
 }

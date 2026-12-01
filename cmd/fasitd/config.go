@@ -1,5 +1,7 @@
 package main
 
+import "time"
+
 type Config struct {
 	BindAddress  string
 	LogLevel     string
@@ -9,6 +11,9 @@ type Config struct {
 	IAPAudience  string
 	Insecure     bool
 	Production   bool
+	DryRun       bool
+	// TerminationGracePeriod must match the pod's terminationGracePeriodSeconds.
+	TerminationGracePeriod time.Duration
 }
 
 func DefaultConfig() Config {
@@ -17,5 +22,6 @@ func DefaultConfig() Config {
 		LogLevel:     "info",
 		FasitAddress: "localhost:4445",
 		Insecure:     false,
+		DryRun:       true,
 	}
 }

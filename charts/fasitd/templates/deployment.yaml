@@ -5,7 +5,12 @@ metadata:
   labels:
     {{- include "fasitd.labels" . | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       {{- include "fasitd.selectorLabels" . | nindent 6 }}
@@ -25,6 +30,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "fasitd.serviceAccountName" . }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -48,6 +54,8 @@ spec:
           {{ end }}
           args:
             - --production
+            - --dry-run={{ .Values.dryRun }}
+            - --termination-grace-period={{ .Values.terminationGracePeriodSeconds }}s
             - --tenant-name
             - {{ .Values.tenantName }}
             - --env
@@ -56,9 +64,25 @@ spec:
             - {{ .Values.fasitAddress }}
             - --iap-audience
             - {{ .Values.iapAudience }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
           volumeMounts:
-            - name: ksa-token
-              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+            - name: fasit-token
+              mountPath: /var/run/secrets/fasit.nais.io/serviceaccount
               readOnly: true
             - mountPath: /tmp
               name: tmp
@@ -67,24 +91,13 @@ spec:
       volumes:
       - name: tmp
         emptyDir: {}
-      - name: ksa-token
+      - name: fasit-token
         projected:
           sources:
             - serviceAccountToken:
                 path: token
                 expirationSeconds: 3600
                 audience: {{ .Values.iapAudience | quote }}
-            - configMap:
-                name: kube-root-ca.crt
-                items:
-                  - key: ca.crt
-                    path: ca.crt
-            - downwardAPI:
-                items:
-                  - path: namespace
-                    fieldRef:
-                      apiVersion: v1
-                      fieldPath: metadata.namespace
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -1,10 +1,11 @@
 package fasitd
 
 import (
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
-	"github.com/nais/fasit/internal/fasitd/protogen"
 )
 
 // sessionKey identifies the environment a session belongs to.
@@ -17,62 +18,141 @@ func keyFor(tenant, environment string) sessionKey {
 	return sessionKey{tenant: tenant, environment: environment}
 }
 
-// session is one live fasitd connection. Outbound commands are written to send;
-// the Connect handler owns the inbound direction.
-type session struct {
-	key           sessionKey
-	environmentID uuid.UUID
-	fasitdVersion string
-	send          chan *protogen.ServerMessage
-	done          chan struct{}
-}
-
-// registry tracks the currently connected fasitd sessions, at most one per
-// environment. The session itself is the fasitd health signal, so this is
-// deliberately in-memory only.
+// registry tracks connected fasitd sessions per environment as an ordered list.
+// Index 0 is the primary session; any remaining sessions are standbys tried in
+// order if the primary does not accept a command or drains/disconnects.
 //
-// TODO: only one active session per environment is supported; a second
-// connection for the same tenant+environment is rejected. This needs a cleverer
-// strategy (drain/handover) once fasitd moves beyond dry-run.
+// Separately from routing it tracks every connected session (including
+// draining ones) and the most recently closed sessions, for the status page.
 type registry struct {
-	mu       sync.RWMutex
-	sessions map[sessionKey]*session
+	mu               sync.RWMutex
+	sessions         map[sessionKey][]*session
+	connected        map[sessionKey][]*session
+	closed           map[sessionKey][]ClosedSession
+	releasesReported map[uuid.UUID]time.Time
 }
 
 func newRegistry() *registry {
-	return &registry{sessions: make(map[sessionKey]*session)}
+	return &registry{
+		sessions:         make(map[sessionKey][]*session),
+		connected:        make(map[sessionKey][]*session),
+		closed:           make(map[sessionKey][]ClosedSession),
+		releasesReported: make(map[uuid.UUID]time.Time),
+	}
 }
 
-// add registers s unless one already exists for its environment. It returns
-// false when a session is already present (the caller must reject).
-func (r *registry) add(s *session) bool {
+func (r *registry) recordReleasesReport(envID uuid.UUID, at time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.sessions[s.key]; ok {
-		return false
-	}
-	r.sessions[s.key] = s
-	return true
+	r.releasesReported[envID] = at
 }
 
-// remove deregisters s, but only if it is still the active session for its key.
+func (r *registry) releasesReportedAt(envID uuid.UUID) time.Time {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.releasesReported[envID]
+}
+
+func (r *registry) track(s *session) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.connected[s.key()] = append(r.connected[s.key()], s)
+}
+
+// untrack records s as closed with reason, keeping the most recent closures
+// per environment newest first.
+func (r *registry) untrack(s *session, reason string, now time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if list := slices.DeleteFunc(r.connected[s.key()], func(c *session) bool { return c == s }); len(list) > 0 {
+		r.connected[s.key()] = list
+	} else {
+		delete(r.connected, s.key())
+	}
+	closed := append([]ClosedSession{s.stats.toClosedSession(s.fasitdVersion, reason, now)}, r.closed[s.key()]...)
+	if len(closed) > recentClosedPerEnvironment {
+		closed = closed[:recentClosedPerEnvironment]
+	}
+	r.closed[s.key()] = closed
+}
+
+// status returns the live sessions (routing order first, then draining) and
+// recent closures for key.
+func (r *registry) status(key sessionKey) ([]SessionStatus, []ClosedSession) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	routing := r.sessions[key]
+	live := make([]SessionStatus, 0, len(r.connected[key]))
+	for _, s := range r.connected[key] {
+		st := SessionStatus{
+			Tenant:      key.tenant,
+			Environment: key.environment,
+			Version:     s.fasitdVersion,
+			QueueDepth:  len(s.send),
+		}
+		switch idx := slices.Index(routing, s); {
+		case idx == 0:
+			st.Role = RolePrimary
+		case idx > 0:
+			st.Role = RoleStandby
+		default:
+			st.Role = RoleDraining
+		}
+		s.stats.fill(&st)
+		live = append(live, st)
+	}
+	slices.SortStableFunc(live, func(a, b SessionStatus) int {
+		return rolePriority(a, routing) - rolePriority(b, routing)
+	})
+	return live, slices.Clone(r.closed[key])
+}
+
+func rolePriority(st SessionStatus, routing []*session) int {
+	for i, s := range routing {
+		if s.stats != nil && s.stats.id == st.ID {
+			return i
+		}
+	}
+	return len(routing)
+}
+
+// add appends s to the end of its environment's session list and returns the
+// new number of sessions for that environment.
+func (r *registry) add(s *session) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.sessions[s.key()] = append(r.sessions[s.key()], s)
+	return len(r.sessions[s.key()])
+}
+
+// remove deletes s from its environment's session list. Removing the primary
+// promotes the next session to index 0.
 func (r *registry) remove(s *session) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if cur, ok := r.sessions[s.key]; ok && cur == s {
-		delete(r.sessions, s.key)
+	list := r.sessions[s.key()]
+	idx := slices.Index(list, s)
+	if idx < 0 {
+		return
 	}
+	list = slices.Delete(list, idx, idx+1)
+	if len(list) == 0 {
+		delete(r.sessions, s.key())
+		return
+	}
+	r.sessions[s.key()] = list
 }
 
-func (r *registry) get(key sessionKey) (*session, bool) {
+// list returns a snapshot of sessions for key in priority order (index 0 first).
+func (r *registry) list(key sessionKey) []*session {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	s, ok := r.sessions[key]
-	return s, ok
+	return slices.Clone(r.sessions[key])
 }
 
-func (r *registry) count() int {
+func (r *registry) isPrimary(s *session) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return len(r.sessions)
+	list := r.sessions[s.key()]
+	return len(list) > 0 && list[0] == s
 }

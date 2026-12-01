@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/nais/fasit/internal/fasitd/daemon"
@@ -34,12 +36,14 @@ func init() {
 	flag.StringVar(&cfg.IAPAudience, "iap-audience", "", "IAP audience (OAuth client ID) for the ID token sent to Fasit")
 	flag.BoolVar(&cfg.Insecure, "insecure", cfg.Insecure, "connect without TLS/IAP (local development)")
 	flag.BoolVar(&cfg.Production, "production", false, "run in-cluster (real helm release inventory)")
+	flag.BoolVar(&cfg.DryRun, "dry-run", cfg.DryRun, "acknowledge commands without executing Helm")
+	flag.DurationVar(&cfg.TerminationGracePeriod, "termination-grace-period", cfg.TerminationGracePeriod, "pod termination grace period; caps self-upgrade timeouts (0 disables)")
 }
 
 func main() {
 	flag.Parse()
 	log := newLogger(cfg.LogLevel)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if err := run(ctx, log); err != nil {
@@ -49,15 +53,6 @@ func main() {
 }
 
 func run(ctx context.Context, log *slog.Logger) error {
-	go func() {
-		mux := http.NewServeMux()
-		mux.Handle("/metrics", promhttp.Handler())
-		srv := &http.Server{Addr: cfg.BindAddress, Handler: mux, ReadHeaderTimeout: 2 * time.Second}
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.With("err", err).Error("metrics server")
-		}
-	}()
-
 	dialOpts, err := dialOptions()
 	if err != nil {
 		return err
@@ -71,11 +66,19 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 	client := protogen.NewFasitdClient(conn)
 
+	instance, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("resolve hostname: %w", err)
+	}
+
 	opts := daemon.AgentOptions{
 		Tenant:      cfg.TenantName,
 		Environment: cfg.Env,
 		Version:     Version,
-		DryRun:      true,
+		Instance:    instance,
+		DryRun:      cfg.DryRun,
+
+		TerminationGracePeriod: cfg.TerminationGracePeriod,
 	}
 
 	if cfg.Production {
@@ -84,11 +87,30 @@ func run(ctx context.Context, log *slog.Logger) error {
 			return err
 		}
 		opts.ReleaseLister = helm.New(kubeConfig, "nais-system", log.With("subsystem", "helm"))
-		// TODO: temporarily disable release reporting until we fix credentials error
-		opts.ReleaseInterval = 0 // 15 * time.Minute
+		opts.ReleaseInterval = 15 * time.Minute
+		opts.Executor = daemon.NewHelmExecutor(kubeConfig, "nais-system", log)
 	}
 
 	agent := daemon.NewAgent(client, opts, log)
+
+	go func() {
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", promhttp.Handler())
+		mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
+			if !agent.Ready() {
+				http.Error(w, "not registered", http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		})
+		srv := &http.Server{Addr: cfg.BindAddress, Handler: mux, ReadHeaderTimeout: 2 * time.Second}
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.With("err", err).Error("metrics server")
+		}
+	}()
 
 	for {
 		err = agent.Run(ctx)
