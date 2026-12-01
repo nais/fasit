@@ -99,20 +99,10 @@ WHERE
 -- name: CountInstalledReleasesForFeature :one
 SELECT
 	COUNT(*)::INT
-FROM (
-	SELECT
-		1
-	FROM
-		release_statuses rs
-	WHERE
-		rs.feature = @feature_name
-	UNION ALL
-	SELECT
-		1
-	FROM
-		fasitd_release_statuses frs
-	WHERE
-		frs.feature = @feature_name) installed;
+FROM
+	release_statuses
+WHERE
+	feature = @feature_name;
 
 -- name: DeleteGlobalConfigsByFeature :exec
 DELETE FROM configurations_global

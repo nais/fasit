@@ -27,20 +27,10 @@ func (q *Queries) CountActiveAssignmentsForFeature(ctx context.Context, featureN
 const countInstalledReleasesForFeature = `-- name: CountInstalledReleasesForFeature :one
 SELECT
 	COUNT(*)::INT
-FROM (
-	SELECT
-		1
-	FROM
-		release_statuses rs
-	WHERE
-		rs.feature = $1
-	UNION ALL
-	SELECT
-		1
-	FROM
-		fasitd_release_statuses frs
-	WHERE
-		frs.feature = $1) installed
+FROM
+	release_statuses
+WHERE
+	feature = $1
 `
 
 func (q *Queries) CountInstalledReleasesForFeature(ctx context.Context, featureName string) (int32, error) {

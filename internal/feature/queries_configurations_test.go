@@ -774,20 +774,6 @@ func TestDeleteFeature(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects when installed release exists in fasitd_release_statuses", func(t *testing.T) {
-		pool := newPool(ctx, t, container, dsn)
-		fctx := dbtx.Register(setupContext(pool), pool)
-		envID := setupEnv(t, pool)
-		seedFeature(t, fctx, "fasitd-orphan-feat", "1.0.0")
-		execQuery(ctx, t, pool,
-			fmt.Sprintf(`INSERT INTO fasitd_release_statuses (environment_id, feature, version, status, revision, last_deployed) VALUES ('%s', 'fasitd-orphan-feat', '1.0.0', 'deployed', 1, now())`, envID),
-		)
-
-		if err := Delete(fctx, "fasitd-orphan-feat"); !errors.Is(err, ErrFeatureHasInstalledReleases) {
-			t.Fatalf("Delete = %v, want ErrFeatureHasInstalledReleases", err)
-		}
-	})
-
 	t.Run("deletes feature, configs and disabled flags while preserving append-only history", func(t *testing.T) {
 		pool := newPool(ctx, t, container, dsn)
 		fctx := dbtx.Register(setupContext(pool), pool)
