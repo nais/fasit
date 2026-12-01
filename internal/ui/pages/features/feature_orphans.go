@@ -310,10 +310,12 @@ func UninstallAllOrphansHandler() http.HandlerFunc {
 			return
 		}
 
-		if _, err := featurepkg.FeatureByName(r.Context(), featureName); err != nil {
+		feature, err := featurepkg.FeatureByName(r.Context(), featureName)
+		if err != nil {
 			handleFeatureLoadError(w, r, err)
 			return
 		}
+		verifiedName := feature.Name
 
 		rec := reconciler.FromContext(r.Context())
 		if rec == nil {
@@ -321,7 +323,7 @@ func UninstallAllOrphansHandler() http.HandlerFunc {
 			return
 		}
 
-		orphans, err := findOrphanedReleases(r.Context(), featureName)
+		orphans, err := findOrphanedReleases(r.Context(), verifiedName)
 		if err != nil {
 			http.Error(w, "Failed to verify orphaned releases: "+err.Error(), http.StatusInternalServerError)
 			return
@@ -333,13 +335,13 @@ func UninstallAllOrphansHandler() http.HandlerFunc {
 
 		var succeeded, failed int
 		for _, o := range orphans {
-			diid, err := rec.Uninstall(r.Context(), o.TenantName, o.EnvironmentName, featureName)
+			diid, err := rec.Uninstall(r.Context(), o.TenantName, o.EnvironmentName, verifiedName)
 			if errors.Is(err, reconciler.ErrUninstallProtected) {
 				http.Error(w, "Release cannot be uninstalled: "+err.Error(), http.StatusBadRequest)
 				return
 			}
 			if err != nil {
-				slog.With("feature", featureName, "tenant", o.TenantName, "env", o.EnvironmentName, "err", err).Error("failed to send uninstall for orphaned release")
+				slog.With("feature", verifiedName, "tenant", o.TenantName, "env", o.EnvironmentName, "err", err).Error("failed to send uninstall for orphaned release")
 				failed++
 				continue
 			}
@@ -347,12 +349,12 @@ func UninstallAllOrphansHandler() http.HandlerFunc {
 			if err := audit.Create(r.Context(), audit.CreateParams{
 				Action:        audit.ActionUninstall,
 				ObjectType:    audit.ObjectTypeFeature,
-				ObjectID:      featureName,
-				Feature:       featureName,
+				ObjectID:      verifiedName,
+				Feature:       verifiedName,
 				EnvironmentID: &envID,
 				Metadata:      map[string]string{"diid": diid.String()},
 			}); err != nil {
-				slog.With("feature", featureName, "tenant", o.TenantName, "env", o.EnvironmentName, "err", err).Error("failed to record uninstall audit entry")
+				slog.With("feature", verifiedName, "tenant", o.TenantName, "env", o.EnvironmentName, "err", err).Error("failed to record uninstall audit entry")
 			}
 			succeeded++
 		}
@@ -362,7 +364,7 @@ func UninstallAllOrphansHandler() http.HandlerFunc {
 			return
 		}
 
-		http.Redirect(w, r, "/features/"+featureName, http.StatusSeeOther) // #nosec G710 -- constant-prefixed relative path from DB-verified feature name
+		http.Redirect(w, r, "/features/"+verifiedName, http.StatusSeeOther) // #nosec G710 -- constant-prefixed relative path from DB-verified feature name
 	}
 }
 

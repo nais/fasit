@@ -250,7 +250,7 @@ func main() {
 
 	// Required secret configs seeded globally so every active feature passes
 	// config validation during reconciliation.
-	featureSecretKeys := map[string]string{
+	seedGlobalKeys := map[string]string{
 		"ingress-controller": "tlsKey",
 		"policy-engine":      "signingKey",
 		"app-gateway":        "sessionSecret",
@@ -324,10 +324,10 @@ func main() {
 		}
 	}
 
-	for featureName, key := range featureSecretKeys {
+	for featureName, key := range seedGlobalKeys {
 		b, err := json.Marshal("local-dev-" + featureName)
 		if err != nil {
-			log.With("err", err, "feature", featureName, "key", key).Error("marshal secret")
+			log.With("err", err, "feature", featureName, "key", key).Error("marshal global value")
 			continue
 		}
 		if _, err := feature.CreateGlobalConfig(ctx, feature.NewConfiguration{
@@ -335,7 +335,7 @@ func main() {
 			Key:     key,
 			Value:   json.RawMessage(b),
 		}); err != nil && !strings.Contains(err.Error(), "duplicate key value violates unique constraint") {
-			log.With("err", err, "feature", featureName, "key", key).Error("seed global secret")
+			log.With("err", err, "feature", featureName, "key", key).Error("seed global value")
 		}
 	}
 
