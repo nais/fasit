@@ -122,6 +122,42 @@ func (f *fakeQuerier) ListDisabledFeatureEnvironments(context.Context, string) (
 	panic("not implemented")
 }
 
+func (f *fakeQuerier) UpsertFeature(context.Context, featuresql.UpsertFeatureParams) error {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) FeatureExists(context.Context, string) (bool, error) {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) LockFeatureForUpdate(context.Context, string) (string, error) {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) CountActiveAssignmentsForFeature(context.Context, string) (int32, error) {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) CountInstalledReleasesForFeature(context.Context, string) (int32, error) {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) DeleteGlobalConfigsByFeature(context.Context, string) error {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) DeleteEnvConfigsByFeature(context.Context, string) error {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) DeleteDisabledFeaturesByFeature(context.Context, string) error {
+	panic("not implemented")
+}
+
+func (f *fakeQuerier) DeleteFeature(context.Context, string) error {
+	panic("not implemented")
+}
+
 func (f *fakeQuerier) CreateFeatureData(context.Context, featuresql.CreateFeatureDataParams) error {
 	panic("not implemented")
 }

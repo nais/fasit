@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,9 +17,11 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nais/fasit/internal/audit"
 	"github.com/nais/fasit/internal/database"
+	"github.com/nais/fasit/internal/dbtx"
 	"github.com/nais/fasit/internal/environment"
 	"github.com/nais/fasit/internal/errs"
 	"github.com/testcontainers/testcontainers-go"
@@ -694,6 +697,173 @@ ON CONFLICT (
 
 		if !cmp.Equal(string(b), expectedJSON) {
 			t.Errorf("diff -want +got:\n%v", cmp.Diff(expectedJSON, string(b)))
+		}
+	})
+}
+
+func TestDeleteFeature(t *testing.T) {
+	ctx := context.Background()
+	container, dsn := startPostgresql(ctx, t)
+
+	setupEnv := func(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
+		t.Helper()
+		tenantID := uuid.New()
+		envID := uuid.New()
+		execQuery(ctx, t, pool,
+			fmt.Sprintf(`INSERT INTO tenants (id, name) VALUES ('%s', 'acme')`, tenantID),
+			fmt.Sprintf(`INSERT INTO environments (id, tenant_id, name, kind) VALUES ('%s', '%s', 'dev', 'tenant')`, envID, tenantID),
+		)
+		return envID
+	}
+
+	seedFeature := func(t *testing.T, ctx context.Context, name, version string) {
+		t.Helper()
+		err := CreateFeatureData(ctx, Feature{
+			Name:    name,
+			Version: version,
+			Chart:   "oci://example.com/" + name,
+			Source:  "https://example.com/" + name,
+			FeatureYAML: FeatureYAML{
+				EnvironmentKinds: []environment.EnvironmentKind{environment.EnvironmentKindTenant},
+			},
+		}, &FeatureTemplateDetails{})
+		if err != nil {
+			t.Fatalf("CreateFeatureData(%q): %v", name, err)
+		}
+	}
+
+	t.Run("rejects protected features", func(t *testing.T) {
+		pool := newPool(ctx, t, container, dsn)
+		fctx := dbtx.Register(setupContext(pool), pool)
+
+		for _, name := range []string{"", "naisd", "fasitd"} {
+			if err := Delete(fctx, name); !errors.Is(err, ErrFeatureProtected) {
+				t.Errorf("Delete(%q) = %v, want ErrFeatureProtected", name, err)
+			}
+		}
+	})
+
+	t.Run("rejects when active assignment exists", func(t *testing.T) {
+		pool := newPool(ctx, t, container, dsn)
+		fctx := dbtx.Register(setupContext(pool), pool)
+		seedFeature(t, fctx, "active-feat", "1.0.0")
+		execQuery(ctx, t, pool, `INSERT INTO feature_assignments (feature_name, version, active) VALUES ('active-feat', '1.0.0', TRUE)`)
+
+		if err := Delete(fctx, "active-feat"); !errors.Is(err, ErrFeatureHasActiveAssignments) {
+			t.Fatalf("Delete = %v, want ErrFeatureHasActiveAssignments", err)
+		}
+		if _, err := FeatureByName(fctx, "active-feat"); err != nil {
+			t.Fatalf("feature should still exist after rejected delete: %v", err)
+		}
+	})
+
+	t.Run("rejects when installed release exists", func(t *testing.T) {
+		pool := newPool(ctx, t, container, dsn)
+		fctx := dbtx.Register(setupContext(pool), pool)
+		envID := setupEnv(t, pool)
+		seedFeature(t, fctx, "orphan-feat", "1.0.0")
+		execQuery(ctx, t, pool,
+			fmt.Sprintf(`INSERT INTO release_statuses (environment_id, feature, version, status, revision, last_deployed) VALUES ('%s', 'orphan-feat', '1.0.0', 'deployed', 1, now())`, envID),
+		)
+
+		if err := Delete(fctx, "orphan-feat"); !errors.Is(err, ErrFeatureHasInstalledReleases) {
+			t.Fatalf("Delete = %v, want ErrFeatureHasInstalledReleases", err)
+		}
+		if _, err := FeatureByName(fctx, "orphan-feat"); err != nil {
+			t.Fatalf("feature should still exist after rejected delete: %v", err)
+		}
+	})
+
+	t.Run("rejects when installed release exists in fasitd_release_statuses", func(t *testing.T) {
+		pool := newPool(ctx, t, container, dsn)
+		fctx := dbtx.Register(setupContext(pool), pool)
+		envID := setupEnv(t, pool)
+		seedFeature(t, fctx, "fasitd-orphan-feat", "1.0.0")
+		execQuery(ctx, t, pool,
+			fmt.Sprintf(`INSERT INTO fasitd_release_statuses (environment_id, feature, version, status, revision, last_deployed) VALUES ('%s', 'fasitd-orphan-feat', '1.0.0', 'deployed', 1, now())`, envID),
+		)
+
+		if err := Delete(fctx, "fasitd-orphan-feat"); !errors.Is(err, ErrFeatureHasInstalledReleases) {
+			t.Fatalf("Delete = %v, want ErrFeatureHasInstalledReleases", err)
+		}
+	})
+
+	t.Run("deletes feature, configs and disabled flags while preserving append-only history", func(t *testing.T) {
+		pool := newPool(ctx, t, container, dsn)
+		fctx := dbtx.Register(setupContext(pool), pool)
+		envID := setupEnv(t, pool)
+		seedFeature(t, fctx, "old-feat", "1.0.0")
+
+		assignmentID := uuid.New()
+		diid := uuid.New()
+		execQuery(ctx, t, pool,
+			fmt.Sprintf(`INSERT INTO feature_assignments (id, feature_name, version, active) VALUES ('%s', 'old-feat', '1.0.0', FALSE)`, assignmentID),
+			fmt.Sprintf(`INSERT INTO deploy_log (diid, environment_id, feature_assignment_id, feature_name, feature_version, status, hash) VALUES ('%s', '%s', '%s', 'old-feat', '1.0.0', 'deployed', 'abc')`, diid, envID, assignmentID),
+			fmt.Sprintf(`INSERT INTO decision_log (environment_id, feature_assignment_id, feature_name, feature_version, action, message) VALUES ('%s', '%s', 'old-feat', '1.0.0', 'deploy', 'ok')`, envID, assignmentID),
+			`INSERT INTO configurations_global (feature, key, value, secret) VALUES ('old-feat', 'apiKey', '"s3cr3t"', TRUE)`,
+			fmt.Sprintf(`INSERT INTO configurations_environment (environment_id, feature, key, value, secret) VALUES ('%s', 'old-feat', 'logLevel', '"debug"', FALSE)`, envID),
+			fmt.Sprintf(`INSERT INTO disabled_features (environment_id, feature) VALUES ('%s', 'old-feat')`, envID),
+		)
+
+		if err := Delete(fctx, "old-feat"); err != nil {
+			t.Fatalf("Delete(old-feat) failed: %v", err)
+		}
+
+		names, err := FeatureNames(fctx)
+		if err != nil {
+			t.Fatalf("FeatureNames: %v", err)
+		}
+		if slices.Contains(names, "old-feat") {
+			t.Errorf("FeatureNames still contains deleted feature: %v", names)
+		}
+		if _, err := FeatureByName(fctx, "old-feat"); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("FeatureByName after delete = %v, want pgx.ErrNoRows", err)
+		}
+
+		globalCfg, err := GetGlobalConfig(fctx, "old-feat")
+		if err != nil {
+			t.Fatalf("GetGlobalConfig: %v", err)
+		}
+		if len(globalCfg) != 0 {
+			t.Errorf("global configs remaining = %d, want 0", len(globalCfg))
+		}
+
+		disabled, err := ListDisabledEnvironmentsForFeature(fctx, "old-feat")
+		if err != nil {
+			t.Fatalf("ListDisabledEnvironmentsForFeature: %v", err)
+		}
+		if len(disabled) != 0 {
+			t.Errorf("disabled_features remaining = %d, want 0", len(disabled))
+		}
+
+		var envCfgCount, deployLogCount, auditCount int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM configurations_environment WHERE feature = 'old-feat'`).Scan(&envCfgCount); err != nil {
+			t.Fatal(err)
+		}
+		if envCfgCount != 0 {
+			t.Errorf("configurations_environment remaining = %d, want 0", envCfgCount)
+		}
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM deploy_log WHERE feature_name = 'old-feat'`).Scan(&deployLogCount); err != nil {
+			t.Fatal(err)
+		}
+		if deployLogCount != 1 {
+			t.Errorf("deploy_log count = %d, want 1 (append-only history preserved)", deployLogCount)
+		}
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM audits WHERE feature = 'old-feat' AND action = 'deleted'`).Scan(&auditCount); err != nil {
+			t.Fatal(err)
+		}
+		if auditCount != 1 {
+			t.Errorf("deleted audit count = %d, want 1", auditCount)
+		}
+
+		// Re-creating a feature with the same name and version succeeds without
+		// inheriting any old configuration or disabled state.
+		seedFeature(t, fctx, "old-feat", "1.0.0")
+		if _, err := FeatureByName(fctx, "old-feat"); err != nil {
+			t.Fatalf("FeatureByName after re-create: %v", err)
+		}
+		if cfg, err := GetGlobalConfig(fctx, "old-feat"); err != nil || len(cfg) != 0 {
+			t.Errorf("re-created feature inherited global config: len=%d err=%v", len(cfg), err)
 		}
 	})
 }

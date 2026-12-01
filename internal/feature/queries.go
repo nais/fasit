@@ -10,7 +10,9 @@ import (
 	"text/template"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nais/fasit/internal/audit"
 	"github.com/nais/fasit/internal/database/types"
 	"github.com/nais/fasit/internal/dbtx"
 	"github.com/nais/fasit/internal/environment"
@@ -221,6 +223,13 @@ func CreateFeatureData(ctx context.Context, feat Feature, details *FeatureTempla
 		return fmt.Errorf("marshal details to json: %w", err)
 	}
 
+	if err := querier(ctx).UpsertFeature(ctx, featuresql.UpsertFeatureParams{
+		Name:          feat.Name,
+		LatestVersion: &feat.Version,
+	}); err != nil {
+		return fmt.Errorf("upsert feature %q: %w", feat.Name, err)
+	}
+
 	err = querier(ctx).CreateFeatureData(ctx, featuresql.CreateFeatureDataParams{
 		FeatureName:   feat.Name,
 		Version:       feat.Version,
@@ -244,6 +253,15 @@ func CreateFeatureData(ctx context.Context, feat Feature, details *FeatureTempla
 func FeatureByName(ctx context.Context, name string) (*Feature, error) {
 	f, err := querier(ctx).LatestFeatureData(ctx, name)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			exists, existsErr := querier(ctx).FeatureExists(ctx, name)
+			if existsErr != nil {
+				return nil, fmt.Errorf("check feature %q exists: %w", name, existsErr)
+			}
+			if exists {
+				return &Feature{Name: name}, nil
+			}
+		}
 		return nil, fmt.Errorf("get latest feature data for %q: %w", name, err)
 	}
 	return featureFromSQL(f.FeatureDatum)
@@ -262,6 +280,69 @@ func FeatureByNameVersion(ctx context.Context, name, version string) (*Feature, 
 
 func FeatureNames(ctx context.Context) ([]string, error) {
 	return querier(ctx).FeatureNames(ctx)
+}
+
+var (
+	ErrFeatureProtected            = errors.New("feature is a managed agent and cannot be deleted")
+	ErrFeatureHasActiveAssignments = errors.New("feature still has active assignments")
+	ErrFeatureHasInstalledReleases = errors.New("feature still has installed releases")
+	ErrFeatureNotFound             = errors.New("feature not found")
+)
+
+// Delete removes a feature and all of its mutable configuration and disabled
+// flags in a single transaction, while preserving append-only history tables.
+// Requires zero active assignments and zero installed releases.
+func Delete(ctx context.Context, name string) error {
+	if name == "" || name == "naisd" || name == "fasitd" {
+		return ErrFeatureProtected
+	}
+
+	return dbtx.WithTx(ctx, func(ctx context.Context) error {
+		q := querier(ctx)
+
+		if _, err := q.LockFeatureForUpdate(ctx, name); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrFeatureNotFound
+			}
+			return fmt.Errorf("lock feature %q for delete: %w", name, err)
+		}
+
+		activeCount, err := q.CountActiveAssignmentsForFeature(ctx, name)
+		if err != nil {
+			return fmt.Errorf("count active assignments for %q: %w", name, err)
+		}
+		if activeCount > 0 {
+			return ErrFeatureHasActiveAssignments
+		}
+
+		releaseCount, err := q.CountInstalledReleasesForFeature(ctx, name)
+		if err != nil {
+			return fmt.Errorf("count installed releases for %q: %w", name, err)
+		}
+		if releaseCount > 0 {
+			return ErrFeatureHasInstalledReleases
+		}
+
+		if err := q.DeleteGlobalConfigsByFeature(ctx, name); err != nil {
+			return fmt.Errorf("delete global configs for %q: %w", name, err)
+		}
+		if err := q.DeleteEnvConfigsByFeature(ctx, name); err != nil {
+			return fmt.Errorf("delete env configs for %q: %w", name, err)
+		}
+		if err := q.DeleteDisabledFeaturesByFeature(ctx, name); err != nil {
+			return fmt.Errorf("delete disabled features for %q: %w", name, err)
+		}
+		if err := q.DeleteFeature(ctx, name); err != nil {
+			return fmt.Errorf("delete feature %q: %w", name, err)
+		}
+
+		return audit.Create(ctx, audit.CreateParams{
+			Action:     audit.ActionDeleted,
+			ObjectType: audit.ObjectTypeFeature,
+			ObjectID:   name,
+			Feature:    name,
+		})
+	})
 }
 
 func GetLatestDeployInstruction(ctx context.Context, envID uuid.UUID, featureName string) (*DeployInstruction, error) {

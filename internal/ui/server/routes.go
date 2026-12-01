@@ -20,6 +20,7 @@ import (
 
 func (s *Server) Routes() http.Handler {
 	r := chi.NewRouter()
+	r.Use(http.NewCrossOriginProtection().Handler)
 
 	mm, err := NewMetricsMiddleware(s.meter)
 	if err != nil {
@@ -71,6 +72,9 @@ func (s *Server) Routes() http.Handler {
 
 	r.Get("/features", features.IndexHandler(s.renderPage))
 	r.Get("/features/{feature}", features.Handler(s.renderPage))
+	r.Post("/features/{feature}/delete", features.DeleteFeatureHandler())
+	r.Post("/features/{feature}/orphans/uninstall", features.UninstallAllOrphansHandler())
+	r.Post("/features/{feature}/envs/{tenant}/{env}/uninstall", features.UninstallOrphanHandler())
 	r.Get("/features/{feature}/assignments", features.DeploySpecsHandler(s.renderPage))
 	r.Get("/features/{feature}/assignments/{id}", features.AssignmentDetailHandler(s.renderPage))
 	r.Get("/features/{feature}/versions", features.VersionsTabHandler(s.renderPage))

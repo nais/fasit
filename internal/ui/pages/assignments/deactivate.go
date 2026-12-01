@@ -20,15 +20,14 @@ func DeactivateHandler() http.HandlerFunc {
 			return
 		}
 
-		featureName, err := featureassignment.Deactivate(r.Context(), id)
-		if err != nil {
+		if _, err := featureassignment.Deactivate(r.Context(), id); err != nil {
 			http.Error(w, "Failed to deactivate assignment: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 
 		reconciler.TriggerReconcile()
 
-		http.Redirect(w, r, deactivateRedirectForFeature(r, featureName), http.StatusSeeOther) // #nosec G710 -- deactivateRedirect validates leading slash and Referer host == r.Host, forcing a same-origin relative path
+		http.Redirect(w, r, deactivateRedirect(r), http.StatusSeeOther) // #nosec G710 -- deactivateRedirect validates leading slash and Referer host == r.Host, forcing a same-origin relative path
 	}
 }
 
@@ -53,26 +52,26 @@ func DeactivateByFeatureAndTargetHandler() http.HandlerFunc {
 
 		reconciler.TriggerReconcile()
 
-		http.Redirect(w, r, deactivateRedirectForFeature(r, fa.Feature.Name), http.StatusSeeOther) // #nosec G710 -- deactivateRedirect validates leading slash and Referer host == r.Host, forcing a same-origin relative path
+		http.Redirect(w, r, deactivateRedirect(r), http.StatusSeeOther) // #nosec G710 -- deactivateRedirect validates leading slash and Referer host == r.Host, forcing a same-origin relative path
 	}
-}
-
-func deactivateRedirectForFeature(r *http.Request, featureName string) string {
-	hasActive, err := featureassignment.HasActiveAssignments(r.Context(), featureName)
-	if err == nil && !hasActive {
-		return "/features"
-	}
-	return deactivateRedirect(r)
 }
 
 func deactivateRedirect(r *http.Request) string {
-	if redirect := r.FormValue("redirect"); redirect != "" && strings.HasPrefix(redirect, "/") {
+	if redirect := r.FormValue("redirect"); isSafeLocalRedirect(redirect) {
 		return redirect
 	}
 	if ref := r.Header.Get("Referer"); ref != "" {
-		if u, err := url.Parse(ref); err == nil && u.Host == r.Host && strings.HasPrefix(u.Path, "/features/") {
+		if u, err := url.Parse(ref); err == nil && u.Host == r.Host && strings.HasPrefix(u.Path, "/features/") && isSafeLocalRedirect(u.Path) {
 			return u.Path
 		}
 	}
 	return "/assignments"
+}
+
+func isSafeLocalRedirect(target string) bool {
+	if target == "" || !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.HasPrefix(target, "/\\") {
+		return false
+	}
+	u, err := url.Parse(target)
+	return err == nil && u.Scheme == "" && u.Host == ""
 }

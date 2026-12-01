@@ -9,11 +9,18 @@ import (
 )
 
 type Querier interface {
+	CountActiveAssignmentsForFeature(ctx context.Context, featureName string) (int32, error)
+	CountInstalledReleasesForFeature(ctx context.Context, featureName string) (int32, error)
 	CreateFeatureData(ctx context.Context, arg CreateFeatureDataParams) error
 	DeleteDisabledFeature(ctx context.Context, arg DeleteDisabledFeatureParams) error
+	DeleteDisabledFeaturesByFeature(ctx context.Context, featureName string) error
 	DeleteEnvConfig(ctx context.Context, id uuid.UUID) error
+	DeleteEnvConfigsByFeature(ctx context.Context, featureName string) error
+	DeleteFeature(ctx context.Context, name string) error
 	DeleteGlobalConfig(ctx context.Context, id uuid.UUID) error
+	DeleteGlobalConfigsByFeature(ctx context.Context, featureName string) error
 	FeatureDataByVersion(ctx context.Context, arg FeatureDataByVersionParams) (FeatureDataByVersionRow, error)
+	FeatureExists(ctx context.Context, name string) (bool, error)
 	FeatureNames(ctx context.Context) ([]string, error)
 	GetDisabledFeature(ctx context.Context, arg GetDisabledFeatureParams) (DisabledFeature, error)
 	GetEnvConfigByID(ctx context.Context, id uuid.UUID) (ConfigurationsEnvironment, error)
@@ -38,10 +45,12 @@ type Querier interface {
 	// original name: MappingValuesForTenant
 	ListMappingValuesForTenant(ctx context.Context, arg ListMappingValuesForTenantParams) ([]ListMappingValuesForTenantRow, error)
 	ListSecretKeysForTenant(ctx context.Context, tenantid uuid.UUID) ([]ListSecretKeysForTenantRow, error)
+	LockFeatureForUpdate(ctx context.Context, name string) (string, error)
 	SetDisabledFeature(ctx context.Context, arg SetDisabledFeatureParams) error
 	UpdateEnvConfig(ctx context.Context, arg UpdateEnvConfigParams) (ConfigurationsEnvironment, error)
 	UpdateGlobalConfig(ctx context.Context, arg UpdateGlobalConfigParams) (ConfigurationsGlobal, error)
 	UpsertEnvConfig(ctx context.Context, arg UpsertEnvConfigParams) (ConfigurationsEnvironment, error)
+	UpsertFeature(ctx context.Context, arg UpsertFeatureParams) error
 	UpsertGlobalConfig(ctx context.Context, arg UpsertGlobalConfigParams) (ConfigurationsGlobal, error)
 }
 

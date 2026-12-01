@@ -7,6 +7,49 @@ import (
 	"context"
 )
 
+const countActiveAssignmentsForFeature = `-- name: CountActiveAssignmentsForFeature :one
+SELECT
+	COUNT(*)::INT
+FROM
+	feature_assignments
+WHERE
+	feature_name = $1
+	AND active = TRUE
+`
+
+func (q *Queries) CountActiveAssignmentsForFeature(ctx context.Context, featureName string) (int32, error) {
+	row := q.db.QueryRow(ctx, countActiveAssignmentsForFeature, featureName)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countInstalledReleasesForFeature = `-- name: CountInstalledReleasesForFeature :one
+SELECT
+	COUNT(*)::INT
+FROM (
+	SELECT
+		1
+	FROM
+		release_statuses rs
+	WHERE
+		rs.feature = $1
+	UNION ALL
+	SELECT
+		1
+	FROM
+		fasitd_release_statuses frs
+	WHERE
+		frs.feature = $1) installed
+`
+
+func (q *Queries) CountInstalledReleasesForFeature(ctx context.Context, featureName string) (int32, error) {
+	row := q.db.QueryRow(ctx, countInstalledReleasesForFeature, featureName)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createFeatureData = `-- name: CreateFeatureData :exec
 INSERT INTO feature_data(
 	name,
@@ -33,6 +76,10 @@ VALUES (
 	$9,
 	$10,
 	$11)
+ON CONFLICT (
+	name,
+	version)
+	DO NOTHING
 `
 
 type CreateFeatureDataParams struct {
@@ -63,6 +110,46 @@ func (q *Queries) CreateFeatureData(ctx context.Context, arg CreateFeatureDataPa
 		arg.Timeout,
 		arg.TplDetails,
 	)
+	return err
+}
+
+const deleteDisabledFeaturesByFeature = `-- name: DeleteDisabledFeaturesByFeature :exec
+DELETE FROM disabled_features
+WHERE feature = $1
+`
+
+func (q *Queries) DeleteDisabledFeaturesByFeature(ctx context.Context, featureName string) error {
+	_, err := q.db.Exec(ctx, deleteDisabledFeaturesByFeature, featureName)
+	return err
+}
+
+const deleteEnvConfigsByFeature = `-- name: DeleteEnvConfigsByFeature :exec
+DELETE FROM configurations_environment
+WHERE feature = $1
+`
+
+func (q *Queries) DeleteEnvConfigsByFeature(ctx context.Context, featureName string) error {
+	_, err := q.db.Exec(ctx, deleteEnvConfigsByFeature, featureName)
+	return err
+}
+
+const deleteFeature = `-- name: DeleteFeature :exec
+DELETE FROM features
+WHERE name = $1
+`
+
+func (q *Queries) DeleteFeature(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, deleteFeature, name)
+	return err
+}
+
+const deleteGlobalConfigsByFeature = `-- name: DeleteGlobalConfigsByFeature :exec
+DELETE FROM configurations_global
+WHERE feature = $1
+`
+
+func (q *Queries) DeleteGlobalConfigsByFeature(ctx context.Context, featureName string) error {
+	_, err := q.db.Exec(ctx, deleteGlobalConfigsByFeature, featureName)
 	return err
 }
 
@@ -104,15 +191,31 @@ func (q *Queries) FeatureDataByVersion(ctx context.Context, arg FeatureDataByVer
 	return i, err
 }
 
+const featureExists = `-- name: FeatureExists :one
+SELECT
+	EXISTS (
+		SELECT
+			1
+		FROM
+			features
+		WHERE
+			name = $1)
+`
+
+func (q *Queries) FeatureExists(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRow(ctx, featureExists, name)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const featureNames = `-- name: FeatureNames :many
-SELECT DISTINCT
-	feature_name
+SELECT
+	name
 FROM
-	feature_assignments
-WHERE
-	active = TRUE
+	features
 ORDER BY
-	feature_name
+	name
 `
 
 func (q *Queries) FeatureNames(ctx context.Context) ([]string, error) {
@@ -123,11 +226,11 @@ func (q *Queries) FeatureNames(ctx context.Context) ([]string, error) {
 	defer rows.Close()
 	items := []string{}
 	for rows.Next() {
-		var feature_name string
-		if err := rows.Scan(&feature_name); err != nil {
+		var name string
+		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
-		items = append(items, feature_name)
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -139,15 +242,11 @@ const latestFeatureData = `-- name: LatestFeatureData :one
 SELECT
 	fd.name, fd.version, fd.chart, fd.description, fd.source, fd.kinds, fd.dependencies, fd.values, fd.default_values, fd.timeout, fd.tpl_details
 FROM
-	feature_assignments d
-	JOIN feature_data fd ON d.feature_name = fd.name
-		AND d.version = fd.version
+	features f
+	JOIN feature_data fd ON fd.name = f.name
+		AND fd.version = f.latest_version
 WHERE
-	d.feature_name = $1
-	AND d.active = TRUE
-ORDER BY
-	d.created DESC
-LIMIT 1
+	f.name = $1
 `
 
 type LatestFeatureDataRow struct {
@@ -171,4 +270,44 @@ func (q *Queries) LatestFeatureData(ctx context.Context, featureName string) (La
 		&i.FeatureDatum.TplDetails,
 	)
 	return i, err
+}
+
+const lockFeatureForUpdate = `-- name: LockFeatureForUpdate :one
+SELECT
+	name
+FROM
+	features
+WHERE
+	name = $1
+FOR UPDATE
+`
+
+func (q *Queries) LockFeatureForUpdate(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, lockFeatureForUpdate, name)
+	var name_2 string
+	err := row.Scan(&name_2)
+	return name_2, err
+}
+
+const upsertFeature = `-- name: UpsertFeature :exec
+INSERT INTO features(
+	name,
+	latest_version)
+VALUES (
+	$1,
+	$2)
+ON CONFLICT (
+	name)
+	DO UPDATE SET
+		latest_version = EXCLUDED.latest_version
+`
+
+type UpsertFeatureParams struct {
+	Name          string
+	LatestVersion *string
+}
+
+func (q *Queries) UpsertFeature(ctx context.Context, arg UpsertFeatureParams) error {
+	_, err := q.db.Exec(ctx, upsertFeature, arg.Name, arg.LatestVersion)
+	return err
 }

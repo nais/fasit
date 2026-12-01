@@ -11,10 +11,10 @@ import (
 type Querier interface {
 	FeatureVersions(ctx context.Context, featureName string) ([]FeatureVersionsRow, error)
 	GetDeployInstructionByFeatureAssignmentAndEnvironmentID(ctx context.Context, arg GetDeployInstructionByFeatureAssignmentAndEnvironmentIDParams) (GetDeployInstructionByFeatureAssignmentAndEnvironmentIDRow, error)
-	ListActiveFeatures(ctx context.Context) ([]ListActiveFeaturesRow, error)
 	// Deploy history for the UI, derived from the deploy_status view (latest row
 	// per environment x feature). One row per environment for the assignment.
 	ListDeployInstructions(ctx context.Context, featureAssignmentID uuid.UUID) ([]ListDeployInstructionsRow, error)
+	ListFeatures(ctx context.Context) ([]ListFeaturesRow, error)
 	ListTenantEnvironments(ctx context.Context, tenantID uuid.UUID) ([]Environment, error)
 	ListTenants(ctx context.Context) ([]Tenant, error)
 	LogsByDeployInstruction(ctx context.Context, deployInstruction uuid.UUID) ([]Log, error)

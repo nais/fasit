@@ -157,25 +157,6 @@ func (q *Queries) GetFeatureAssignment(ctx context.Context, id uuid.UUID) (GetFe
 	return i, err
 }
 
-const hasActiveAssignments = `-- name: HasActiveAssignments :one
-SELECT
-	EXISTS (
-		SELECT
-			1
-		FROM
-			feature_assignments
-		WHERE
-			feature_name = $1::TEXT
-			AND active = TRUE) AS has_active
-`
-
-func (q *Queries) HasActiveAssignments(ctx context.Context, featureName string) (bool, error) {
-	row := q.db.QueryRow(ctx, hasActiveAssignments, featureName)
-	var has_active bool
-	err := row.Scan(&has_active)
-	return has_active, err
-}
-
 const listAllFeatureAssignments = `-- name: ListAllFeatureAssignments :many
 SELECT
 	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active,

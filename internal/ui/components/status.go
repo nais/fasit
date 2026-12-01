@@ -27,6 +27,8 @@ func Status(status string) g.Node {
 		return g.Group([]g.Node{h.Span(h.Class("status-pending"), g.Text("⏳")), g.Text(" Pending")})
 	case "DISABLED":
 		return g.Group([]g.Node{h.Span(h.Class("status-disabled"), g.Text("○")), g.Text(" Disabled")})
+	case "ORPHANED":
+		return g.Group([]g.Node{h.Span(h.Class("status-error"), g.Text("⚠")), g.Text(" Orphaned")})
 	case "UNHEALTHY":
 		return g.Group([]g.Node{h.Span(h.Class("status-warning"), g.Text("⚠")), g.Text(" Unhealthy")})
 	case "UNKNOWN":

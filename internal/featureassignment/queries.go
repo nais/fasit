@@ -236,10 +236,6 @@ func WinningAssignment(ctx context.Context, envID uuid.UUID, featureName string)
 	return mostSpecificAssignment(ctx, envID, featureName)
 }
 
-func HasActiveAssignments(ctx context.Context, featureName string) (bool, error) {
-	return querier(ctx).HasActiveAssignments(ctx, featureName)
-}
-
 // IsMoreSpecific reports whether an assignment with candidateLabels (created at
 // candidateCreated) should replace one with existingLabels (created at
 // existingCreated). More target labels means more specific. Equal count: latest wins.
@@ -280,13 +276,6 @@ func createFeatureAssignment(ctx context.Context, feat *featurepkg.Feature, desc
 		return uuid.Nil, fmt.Errorf("unable to parse feature template details: %w", err)
 	}
 
-	if err := featurepkg.CreateFeatureData(ctx, *feat, details); err != nil {
-		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
-			return uuid.Nil, fmt.Errorf("unable to create feature data: %w", pgErr)
-		}
-	}
-
 	var ghRef []byte
 	if githubRef != nil {
 		b, err := json.Marshal(githubRef.Ref)
@@ -299,6 +288,13 @@ func createFeatureAssignment(ctx context.Context, feat *featurepkg.Feature, desc
 
 	var assignment featureassignmentsql.FeatureAssignment
 	err = dbtx.WithTx(ctx, func(ctx context.Context) error {
+		if err := featurepkg.CreateFeatureData(ctx, *feat, details); err != nil {
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+				return fmt.Errorf("unable to create feature data: %w", err)
+			}
+		}
+
 		err = querier(ctx).DeactivateActiveFeatureAssignmentForTarget(ctx, featureassignmentsql.DeactivateActiveFeatureAssignmentForTargetParams{
 			FeatureName: feat.Name,
 			Target:      types.EnvironmentLabels(target),

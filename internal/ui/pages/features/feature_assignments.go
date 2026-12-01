@@ -149,19 +149,19 @@ func loadAssignmentData(ctx context.Context, feature *featurepkg.Feature, data *
 
 func assignmentDetailContent(data *DetailPage) g.Node {
 	envs := currentAssignmentEnvStatuses(data.AssignmentEnvs)
-	if len(envs) == 0 {
-		return h.P(g.Text("No environments found."))
+	if len(envs) == 0 && len(data.OrphanedReleases) == 0 {
+		return deleteFeatureSection(data.CurrentFeature.Name)
 	}
 
 	featureName := data.CurrentFeature.Name
 
 	return h.Div(
 		h.ID("env-overview"),
-		overviewTable(envs, featureName),
+		overviewTable(envs, data.OrphanedReleases, featureName),
 	)
 }
 
-func overviewTable(envs []AssignmentEnvStatus, featureName string) g.Node {
+func overviewTable(envs []AssignmentEnvStatus, orphans []OrphanedRelease, featureName string) g.Node {
 	sortEnvs(envs)
 	prefs := overviewViewPrefs()
 	thNodes := []g.Node{
@@ -173,9 +173,37 @@ func overviewTable(envs []AssignmentEnvStatus, featureName string) g.Node {
 		h.Th(h.Class("col-action"), g.Attr("data-no-sort", "")),
 	}
 	versionEmph := assignmentVersionEmphasis(envs)
-	rows := make([]g.Node, len(envs))
+
+	type overviewRow struct {
+		tenant string
+		env    string
+		node   g.Node
+	}
+	combined := make([]overviewRow, 0, len(envs)+len(orphans))
 	for i, env := range envs {
-		rows[i] = envCardRow(env, featureName, prefs, true, true, true, true, versionEmph[i])
+		combined = append(combined, overviewRow{
+			tenant: env.TenantName,
+			env:    env.Name,
+			node:   envCardRow(env, featureName, prefs, true, true, true, true, versionEmph[i]),
+		})
+	}
+	for _, orphan := range orphans {
+		combined = append(combined, overviewRow{
+			tenant: orphan.TenantName,
+			env:    orphan.EnvironmentName,
+			node:   orphanOverviewRow(featureName, orphan),
+		})
+	}
+	sort.SliceStable(combined, func(i, j int) bool {
+		if combined[i].tenant != combined[j].tenant {
+			return combined[i].tenant < combined[j].tenant
+		}
+		return combined[i].env < combined[j].env
+	})
+
+	rows := make([]g.Node, len(combined))
+	for i, r := range combined {
+		rows[i] = r.node
 	}
 	table := h.Table(
 		h.Class("table sortable"), g.Attr("data-sort-key", "feature-overview"),
@@ -188,6 +216,7 @@ func overviewTable(envs []AssignmentEnvStatus, featureName string) g.Node {
 			h.Class("feature-card"),
 			h.Div(h.Class("feature-card-body"), table),
 		),
+		orphanBatchFooter(featureName, orphans),
 	)
 }
 
@@ -204,12 +233,19 @@ func currentAssignmentEnvStatuses(envs []AssignmentEnvStatus) []AssignmentEnvSta
 
 func assignmentSpecsContent(data *DetailPage) g.Node {
 	featureName := data.CurrentFeature.Name
+	headerNodes := []g.Node{
+		h.Div(h.Class("assignments-toolbar"), h.H2(g.Text("Assignments"))),
+	}
+	if data.CurrentFeature.Chart != "" {
+		headerNodes = append(headerNodes,
+			h.Button(h.Type("button"), h.Class("btn-small"), g.Attr("popovertarget", "new-feature-assignment"), g.Text("+ New assignment")),
+			newFeatureAssignmentPopover(data),
+		)
+	}
 	content := []g.Node{
 		h.Div(
 			h.Class("assignments-header"),
-			h.Div(h.Class("assignments-toolbar"), h.H2(g.Text("Assignments"))),
-			h.Button(h.Type("button"), h.Class("btn-small"), g.Attr("popovertarget", "new-feature-assignment"), g.Text("+ New assignment")),
-			newFeatureAssignmentPopover(data),
+			g.Group(headerNodes),
 		),
 	}
 
