@@ -10,10 +10,11 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/sync/singleflight"
 )
 
 const oidcDiscoveryTimeout = 10 * time.Second
@@ -68,13 +69,49 @@ type zitadelClaims struct {
 	ResourceOwnerID string `json:"urn:zitadel:iam:user:resourceowner:id"`
 }
 
-type zitadelVerifier struct {
-	issuer    string
-	projectID string
-	orgID     string
+type lazyOIDCVerifier struct {
+	issuer   string
+	clientID string
 
-	mu       sync.Mutex
-	verifier *oidc.IDTokenVerifier
+	verifier atomic.Pointer[oidc.IDTokenVerifier]
+	sf       singleflight.Group
+}
+
+func (l *lazyOIDCVerifier) get(ctx context.Context) (*oidc.IDTokenVerifier, error) {
+	if v := l.verifier.Load(); v != nil {
+		return v, nil
+	}
+
+	ch := l.sf.DoChan(l.issuer, func() (any, error) {
+		if v := l.verifier.Load(); v != nil {
+			return v, nil
+		}
+		discoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oidcDiscoveryTimeout)
+		defer cancel()
+
+		provider, err := oidc.NewProvider(discoveryCtx, l.issuer)
+		if err != nil {
+			return nil, fmt.Errorf("init oidc provider %s: %w", l.issuer, err)
+		}
+		v := provider.Verifier(&oidc.Config{ClientID: l.clientID})
+		l.verifier.Store(v)
+		return v, nil
+	})
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.(*oidc.IDTokenVerifier), nil
+	}
+}
+
+type zitadelVerifier struct {
+	oidc  lazyOIDCVerifier
+	orgID string
 }
 
 func NewZitadelVerifier(cfg ZitadelConfig) (BearerVerifier, error) {
@@ -84,38 +121,17 @@ func NewZitadelVerifier(cfg ZitadelConfig) (BearerVerifier, error) {
 	}
 
 	return &zitadelVerifier{
-		issuer:    issuer,
-		projectID: cfg.ProjectID,
-		orgID:     cfg.OrgID,
+		oidc:  lazyOIDCVerifier{issuer: issuer, clientID: cfg.ProjectID},
+		orgID: cfg.OrgID,
 	}, nil
 }
 
 func (v *zitadelVerifier) Issuer() string {
-	return v.issuer
-}
-
-func (v *zitadelVerifier) getVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.verifier != nil {
-		return v.verifier, nil
-	}
-
-	discoveryCtx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
-	defer cancel()
-
-	provider, err := oidc.NewProvider(discoveryCtx, v.issuer)
-	if err != nil {
-		return nil, fmt.Errorf("init zitadel oidc provider: %w", err)
-	}
-	v.verifier = provider.Verifier(&oidc.Config{
-		ClientID: v.projectID,
-	})
-	return v.verifier, nil
+	return v.oidc.issuer
 }
 
 func (v *zitadelVerifier) Verify(ctx context.Context, rawToken string) (Principal, error) {
-	verifier, err := v.getVerifier(ctx)
+	verifier, err := v.oidc.get(ctx)
 	if err != nil {
 		return Principal{}, &tokenAuthError{status: http.StatusServiceUnavailable, msg: "authentication provider unavailable", err: err}
 	}
@@ -153,12 +169,8 @@ type githubOIDCClaims struct {
 }
 
 type githubOIDCVerifier struct {
-	issuer       string
+	oidc         lazyOIDCVerifier
 	allowedOwner string
-	audience     string
-
-	mu       sync.Mutex
-	verifier *oidc.IDTokenVerifier
 }
 
 func NewGitHubOIDCVerifier(allowedOwner, audience string) (BearerVerifier, error) {
@@ -170,38 +182,17 @@ func NewGitHubOIDCVerifier(allowedOwner, audience string) (BearerVerifier, error
 	}
 
 	return &githubOIDCVerifier{
-		issuer:       GitHubOIDCIssuer,
+		oidc:         lazyOIDCVerifier{issuer: GitHubOIDCIssuer, clientID: audience},
 		allowedOwner: allowedOwner,
-		audience:     audience,
 	}, nil
 }
 
 func (v *githubOIDCVerifier) Issuer() string {
-	return v.issuer
-}
-
-func (v *githubOIDCVerifier) getVerifier(ctx context.Context) (*oidc.IDTokenVerifier, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.verifier != nil {
-		return v.verifier, nil
-	}
-
-	discoveryCtx, cancel := context.WithTimeout(ctx, oidcDiscoveryTimeout)
-	defer cancel()
-
-	provider, err := oidc.NewProvider(discoveryCtx, v.issuer)
-	if err != nil {
-		return nil, fmt.Errorf("init github oidc provider: %w", err)
-	}
-	v.verifier = provider.Verifier(&oidc.Config{
-		ClientID: v.audience,
-	})
-	return v.verifier, nil
+	return v.oidc.issuer
 }
 
 func (v *githubOIDCVerifier) Verify(ctx context.Context, rawToken string) (Principal, error) {
-	verifier, err := v.getVerifier(ctx)
+	verifier, err := v.oidc.get(ctx)
 	if err != nil {
 		return Principal{}, &tokenAuthError{status: http.StatusServiceUnavailable, msg: "authentication provider unavailable", err: err}
 	}

@@ -412,9 +412,8 @@ func TestZitadelVerifierCryptographicChecks(t *testing.T) {
 func TestGitHubOIDCVerifierCryptographicChecks(t *testing.T) {
 	issuer := newOIDCTestIssuer(t)
 	v := &githubOIDCVerifier{
-		issuer:       issuer.issuerURL,
+		oidc:         lazyOIDCVerifier{issuer: issuer.issuerURL, clientID: "https://fasit-api.nais.io"},
 		allowedOwner: "nais",
-		audience:     "https://fasit-api.nais.io",
 	}
 
 	now := time.Now()
