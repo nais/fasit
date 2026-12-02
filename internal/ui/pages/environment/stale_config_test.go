@@ -130,12 +130,15 @@ type staleFeatureQuerier struct {
 func (q *staleFeatureQuerier) ListGlobalConfigByFeature(context.Context, string) ([]featuresql.ConfigurationsGlobal, error) {
 	return nil, nil
 }
+
 func (q *staleFeatureQuerier) ListEnvConfigByFeature(context.Context, featuresql.ListEnvConfigByFeatureParams) ([]featuresql.ConfigurationsEnvironment, error) {
 	return q.envConfigs, nil
 }
+
 func (q *staleFeatureQuerier) ListMappingValuesForTenant(context.Context, featuresql.ListMappingValuesForTenantParams) ([]featuresql.ListMappingValuesForTenantRow, error) {
 	return q.mappingValues, nil
 }
+
 func (q *staleFeatureQuerier) ListSecretKeysForTenant(context.Context, uuid.UUID) ([]featuresql.ListSecretKeysForTenantRow, error) {
 	return nil, nil
 }
@@ -149,6 +152,7 @@ type staleEnvQuerier struct {
 func (q *staleEnvQuerier) GetEnvironment(context.Context, uuid.UUID) (environmentsql.Environment, error) {
 	return q.env, nil
 }
+
 func (q *staleEnvQuerier) GetTenant(context.Context, uuid.UUID) (environmentsql.Tenant, error) {
 	return q.tenant, nil
 }
