@@ -943,7 +943,7 @@ func staleValuesSection(page *FeaturePage, items []FeatureConfigItem) g.Node {
 		h.Class("config-stale-section"),
 		h.H3(g.Text("Unused configuration")),
 		h.P(h.Class("text-muted"),
-			g.Text("These stored values are not declared in the current Feature.yaml, so they have no effect. They can be removed.")),
+			g.Text("These stored values are not configurable in the current Feature.yaml, so they have no effect. They can be removed.")),
 		h.Table(
 			h.Class("table config-stale-table"),
 			h.THead(h.Tr(

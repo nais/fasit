@@ -271,11 +271,13 @@ func loadFeatureConfigItems(ctx context.Context, feat *featurepkg.Feature, envID
 			continue
 		}
 		found := false
-		for _, cfg := range configs {
-			if cfg.Key == key {
-				cfg.Value = &val
-				found = true
-				break
+		if val.Config != nil {
+			for _, cfg := range configs {
+				if cfg.Key == key {
+					cfg.Value = &val
+					found = true
+					break
+				}
 			}
 		}
 		if !found {
@@ -360,7 +362,7 @@ func loadFeatureConfigItems(ctx context.Context, feat *featurepkg.Feature, envID
 			if !item.IsComputed || items[i].IsSecret {
 				continue
 			}
-			if item.Source == string(featurepkg.ConfigSourceEnv) {
+			if item.IsConfigurable && item.Source == string(featurepkg.ConfigSourceEnv) {
 				continue
 			}
 			if v, found, hasVal := lookupHelmValue(rendered, item.Key); found {
