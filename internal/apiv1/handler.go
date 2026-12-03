@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -41,6 +43,12 @@ func NewHandler(programContext context.Context, querier sqlgen.Querier, log *slo
 }
 
 func (h *Handler) ListEnvironments(w http.ResponseWriter, r *http.Request) {
+	selector, err := parseLabelQuery(r)
+	if err != nil {
+		h.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	rows, err := h.querier.ListEnvironments(r.Context())
 	if err != nil {
 		h.log.With("err", err).Error("list environments")
@@ -50,6 +58,9 @@ func (h *Handler) ListEnvironments(w http.ResponseWriter, r *http.Request) {
 
 	envs := make([]Environment, 0, len(rows))
 	for _, row := range rows {
+		if !labelsContain(row.Labels, selector) {
+			continue
+		}
 		env, err := environmentFromRow(row)
 		if err != nil {
 			h.log.With("err", err, "environment_id", row.ID).Error("decode environment")
@@ -168,6 +179,12 @@ func (h *Handler) ListFeatureAssignments(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) ListFeatureEnvironments(w http.ResponseWriter, r *http.Request) {
+	selector, err := parseLabelQuery(r)
+	if err != nil {
+		h.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	ctx := r.Context()
 	featureName := chi.URLParam(r, "feature")
 
@@ -206,6 +223,9 @@ func (h *Handler) ListFeatureEnvironments(w http.ResponseWriter, r *http.Request
 	winnerIDSet := make(map[uuid.UUID]struct{})
 
 	for _, envRow := range envRows {
+		if !labelsContain(envRow.Labels, selector) {
+			continue
+		}
 		winner, ok := winningAssignment(envRow.Labels, assignments)
 		if !ok {
 			continue
@@ -491,6 +511,22 @@ func winningAssignment(envLabels types.EnvironmentLabels, assignments []sqlgen.L
 		}
 	}
 	return winner, found
+}
+
+func parseLabelQuery(r *http.Request) (map[string]string, error) {
+	raw := r.URL.Query()["label"]
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	selector := make(map[string]string, len(raw))
+	for _, entry := range raw {
+		k, v, ok := strings.Cut(entry, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("invalid label filter %q: expected key=value", entry)
+		}
+		selector[k] = v
+	}
+	return selector, nil
 }
 
 func labelsContain(envLabels, target map[string]string) bool {

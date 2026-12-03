@@ -156,3 +156,22 @@ func TestEnvironmentFromRowNullGCPProjectID(t *testing.T) {
 		t.Errorf("GCPProjectID = %v, want acme-dev", env.GCPProjectID)
 	}
 }
+
+func TestInvalidLabelQueryReturnsBadRequest(t *testing.T) {
+	zitadel := auth.Principal{Kind: auth.PrincipalZitadel, Actor: "op@nais.io"}
+	router := newTestRouterWithPrincipal(t, zitadel)
+
+	for _, path := range []string{
+		"/api/v1/environments?label=missing-equals",
+		"/api/v1/environments?label==empty-key",
+		"/api/v1/features/naiserator/environments?label=bad",
+	} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", bearerForTestIssuer)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400 (body: %s)", path, rec.Code, rec.Body.String())
+		}
+	}
+}
