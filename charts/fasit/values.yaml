@@ -10,6 +10,9 @@ deployEndpoint:
 fasitdEndpoint:
   ingressHost: "fasitd.nais.io"
   ingressClassName: "external-haproxy"
+apiEndpoint:
+  ingressHost: "fasit-api.nais.io"
+  ingressClassName: "internal-haproxy"
 slackChannelFeatureAlerts: "nais-alerts-info"
 slackToken:
 

@@ -33,14 +33,17 @@ type MergedConfigRow struct {
 }
 
 func MergeConfigs(global []featuresql.ConfigurationsGlobal, env []featuresql.ConfigurationsEnvironment, includeKeys []string) []MergedConfigRow {
-	keySet := make(map[string]struct{}, len(includeKeys))
-	for _, k := range includeKeys {
-		keySet[k] = struct{}{}
+	var keySet map[string]struct{}
+	if includeKeys != nil {
+		keySet = make(map[string]struct{}, len(includeKeys))
+		for _, k := range includeKeys {
+			keySet[k] = struct{}{}
+		}
 	}
 
 	m := make(map[string]MergedConfigRow, len(global)+len(env))
 	for _, g := range global {
-		if len(keySet) > 0 {
+		if keySet != nil {
 			if _, ok := keySet[g.Key]; !ok {
 				continue
 			}
@@ -48,7 +51,7 @@ func MergeConfigs(global []featuresql.ConfigurationsGlobal, env []featuresql.Con
 		m[g.Key] = MergedConfigRow{ID: g.ID, Key: g.Key, Value: g.Value, Secret: g.Secret, Created: g.Created}
 	}
 	for _, e := range env {
-		if len(keySet) > 0 {
+		if keySet != nil {
 			if _, ok := keySet[e.Key]; !ok {
 				continue
 			}

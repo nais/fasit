@@ -114,6 +114,10 @@ func TestMergeConfigs_IncludeKeysFilter(t *testing.T) {
 			t.Errorf("unexpected key %q in filtered result", r.Key)
 		}
 	}
+
+	if empty := MergeConfigs(globals, envs, []string{}); len(empty) != 0 {
+		t.Errorf("MergeConfigs with empty includeKeys = %v, want empty", keysOf(empty))
+	}
 }
 
 func keysOf(rows []MergedConfigRow) []string {

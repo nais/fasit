@@ -256,7 +256,7 @@ func checkDependencies(f *featurepkg.Feature, envID uuid.UUID, deployedFeats map
 }
 
 func configIncludeKeys(f *featurepkg.Feature, envKind environment2.EnvironmentKind) []string {
-	var keys []string
+	keys := []string{}
 	for key, val := range f.Values {
 		if val.Config != nil && !slices.Contains(val.IgnoreKind, envKind) {
 			keys = append(keys, key)
@@ -276,14 +276,17 @@ func envConfigForFeature(envConfig map[uuid.UUID]map[string][]featurepkg.MergedC
 // includeKeys. This mirrors featurepkg.MergeConfigs but works with
 // pre-built MergedConfigRow slices instead of sqlc types.
 func mergeConfigRows(global, env []featurepkg.MergedConfigRow, includeKeys []string) []featurepkg.MergedConfigRow {
-	keySet := make(map[string]struct{}, len(includeKeys))
-	for _, k := range includeKeys {
-		keySet[k] = struct{}{}
+	var keySet map[string]struct{}
+	if includeKeys != nil {
+		keySet = make(map[string]struct{}, len(includeKeys))
+		for _, k := range includeKeys {
+			keySet[k] = struct{}{}
+		}
 	}
 
 	m := make(map[string]featurepkg.MergedConfigRow, len(global)+len(env))
 	for _, g := range global {
-		if len(keySet) > 0 {
+		if keySet != nil {
 			if _, ok := keySet[g.Key]; !ok {
 				continue
 			}
@@ -291,7 +294,7 @@ func mergeConfigRows(global, env []featurepkg.MergedConfigRow, includeKeys []str
 		m[g.Key] = g
 	}
 	for _, e := range env {
-		if len(keySet) > 0 {
+		if keySet != nil {
 			if _, ok := keySet[e.Key]; !ok {
 				continue
 			}

@@ -126,7 +126,8 @@ func assignmentFromRow(row reconcilersql.ListLatestFeatureAssignmentsRow) (*reco
 
 func labelsContain(envLabels, target map[string]string) bool {
 	for k, v := range target {
-		if envLabels[k] != v {
+		val, ok := envLabels[k]
+		if !ok || val != v {
 			return false
 		}
 	}

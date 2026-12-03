@@ -70,3 +70,22 @@ spec:
                 name: {{ include "fasit.fullname" . }}-grpc
                 port:
                   name: grpc-fasitd
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "fasit.fullname" . }}-api
+  labels: {{- include "fasit.labels" . | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.apiEndpoint.ingressClassName | quote }}
+  rules:
+    - host: {{ .Values.apiEndpoint.ingressHost | quote }}
+      http:
+        paths:
+          - path: /api/v1
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "fasit.fullname" . }}-api
+                port:
+                  name: http-api

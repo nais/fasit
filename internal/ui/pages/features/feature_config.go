@@ -24,26 +24,21 @@ func loadGlobalConfigItems(ctx context.Context, feat *featurepkg.Feature) ([]com
 		return nil, err
 	}
 
-	declaredKeys := make(map[string]struct{}, len(feat.Values))
-	for key := range feat.Values {
-		declaredKeys[key] = struct{}{}
-	}
-
 	usedKeys := make(map[string]struct{}, len(configs))
 	items := make([]components.ConfigItem, 0, len(feat.Values)+len(configs))
 
 	for _, cfg := range configs {
-		usedKeys[cfg.Key] = struct{}{}
 		item := components.ConfigItem{
 			ID:     cfg.ID.String(),
 			Key:    cfg.Key,
 			Source: string(cfg.Source),
 			Value:  components.RawValueForDisplay(cfg.Content),
 		}
-		if _, ok := declaredKeys[cfg.Key]; !ok {
+		if val, ok := feat.Values[cfg.Key]; !ok || val.Config == nil {
 			item.IsOrphaned = true
 		} else {
-			populateFromValue(&item, feat.Values[cfg.Key])
+			usedKeys[cfg.Key] = struct{}{}
+			populateFromValue(&item, val)
 		}
 		items = append(items, item)
 	}
@@ -169,7 +164,7 @@ func orphanedConfigTable(featureName string, items []components.ConfigItem) g.No
 	return h.Div(
 		h.Class("config-stale-section"),
 		h.H2(g.Text("Unused configuration")),
-		h.P(h.Class("text-muted"), g.Text("These stored global values are not declared in the current Feature.yaml, so they have no effect. They can be removed.")),
+		h.P(h.Class("text-muted"), g.Text("These stored global values are not configurable in the current Feature.yaml, so they have no effect. They can be removed.")),
 		h.Table(
 			h.Class("table config-stale-table"),
 			h.THead(h.Tr(

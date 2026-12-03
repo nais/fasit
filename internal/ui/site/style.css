@@ -1791,17 +1791,23 @@ textarea.bulk-value-input {
 
 .assignments-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   margin-bottom: 1rem;
+}
+
+.assignments-header > .btn-small {
+  margin-left: 0;
+  white-space: nowrap;
 }
 
 .assignments-toolbar {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  max-width: 100%;
 }
 
 .table-filter {
@@ -2148,17 +2154,19 @@ tr.assignment-non-workflow td:first-child {
 }
 .assignment-row-main {
   display: flex;
+  flex-wrap: wrap;
   flex: 1 1 auto;
   min-width: 0;
   align-items: center;
+  gap: 0.45rem 1rem;
+  padding: 0.85rem 0 0.85rem 1rem;
 }
 .assignment-row-link {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  flex: 1 1 auto;
+  flex: 1 1 16rem;
   min-width: 0;
-  padding: 0.85rem 1rem;
   text-decoration: none;
   color: inherit;
 }
@@ -2180,11 +2188,12 @@ tr.assignment-non-workflow td:first-child {
   gap: 0.35rem 0.5rem;
 }
 .assignment-creator {
-  flex: 0 0 auto;
-  padding: 0.85rem 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   color: var(--text-muted);
   font-size: 0.8rem;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .assignment-custom-version {
   grid-template-columns: minmax(0, 1fr) auto;
