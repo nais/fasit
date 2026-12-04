@@ -3,11 +3,9 @@ package api
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nais/fasit/internal/auth"
 	"github.com/nais/fasit/internal/contextloader"
 	"github.com/nais/fasit/internal/fasitd"
@@ -17,7 +15,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-func SetupRouter(ctx context.Context, loadContext contextloader.LoaderFunc, pool *pgxpool.Pool, iapAudience string, insecureSkipProxy bool, meter metric.Meter, log *slog.Logger, appVersion string, fasitdStatus fasitd.StatusSource) (http.Handler, error) {
+func SetupRouter(loadContext contextloader.LoaderFunc, iapAudience string, insecureSkipProxy bool, meter metric.Meter, appVersion string, fasitdStatus fasitd.StatusSource) (http.Handler, error) {
 	iapMW := auth.ValidateJWTFromComputeEngine(iapAudience)
 	if iapAudience == "" {
 		if !insecureSkipProxy {
@@ -30,8 +28,6 @@ func SetupRouter(ctx context.Context, loadContext contextloader.LoaderFunc, pool
 	router.Use(contextMiddleware(loadContext))
 	router.Handle("/metrics", promhttp.Handler())
 
-	handler := NewHttpHandler(pool, log)
-	router.Get("/api/tenants", handler.GetTenants)
 	uiServer := uiserver.New(ui.SiteFS, meter, appVersion, fasitdStatus)
 	router.Mount("/", iapMW(uiServer.Routes()))
 	return router, nil

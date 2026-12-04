@@ -17,8 +17,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-func newHTTPServer(ctx context.Context, loadContext contextloader.LoaderFunc, pool *pgxpool.Pool, cfg *Config, meter metric.Meter, log *slog.Logger, fasitdStatus fasitd.StatusSource) (*http.Server, error) {
-	router, err := api.SetupRouter(ctx, loadContext, pool, cfg.IAPAudience, cfg.InsecureSkipProxy, meter, log, Version, fasitdStatus)
+func newHTTPServer(ctx context.Context, loadContext contextloader.LoaderFunc, cfg *Config, meter metric.Meter, fasitdStatus fasitd.StatusSource) (*http.Server, error) {
+	router, err := api.SetupRouter(loadContext, cfg.IAPAudience, cfg.InsecureSkipProxy, meter, Version, fasitdStatus)
 	if err != nil {
 		return nil, fmt.Errorf("setting up router: %w", err)
 	}

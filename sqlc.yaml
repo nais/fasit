@@ -60,14 +60,6 @@ sql:
         !!merge <<: *default_go
         package: "sqlgen"
         out: "internal/environmentmanagement/sqlgen"
-  - name: "Public API SQL"
-    !!merge <<: *default_domain
-    queries: "internal/api/queries"
-    gen:
-      go:
-        !!merge <<: *default_go
-        package: "sqlgen"
-        out: "internal/api/sqlgen"
   - name: "API v1 SQL"
     !!merge <<: *default_domain
     queries: "internal/apiv1/queries"
