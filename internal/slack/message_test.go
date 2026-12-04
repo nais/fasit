@@ -17,7 +17,7 @@ func TestFailedDeployMessageMention(t *testing.T) {
 		suffix string
 	}{
 		{name: "without mapping"},
-		{name: "with mapping", userID: "U0123456789", suffix: "\n*Recent change by:* <@U0123456789>"},
+		{name: "with mapping", userID: "U0123456789", suffix: "\n*Possibly broken by:* <@U0123456789>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var text string
