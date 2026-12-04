@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/nais/fasit/internal/audit/auditsql"
@@ -77,6 +78,20 @@ func AssignmentCreators(ctx context.Context, assignmentIDs []uuid.UUID) (map[uui
 		creators[id] = row.Actor
 	}
 	return creators, nil
+}
+
+func LatestDeployActor(ctx context.Context, feature string, assignmentID, environmentID uuid.UUID, windowStart, startedAt time.Time) (string, error) {
+	actor, err := querier(ctx).LatestDeployActor(ctx, auditsql.LatestDeployActorParams{
+		Feature:       feature,
+		AssignmentID:  assignmentID,
+		EnvironmentID: environmentID,
+		WindowStart:   windowStart,
+		StartedAt:     startedAt,
+	})
+	if err != nil {
+		return "", fmt.Errorf("latest deploy actor: %w", err)
+	}
+	return actor, nil
 }
 
 func ListAssignmentsForFeature(ctx context.Context, feature string, limit int32) ([]*Entry, error) {

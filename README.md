@@ -71,9 +71,16 @@ See `mise run --list` for all available tasks.
 
 ## Slack deploy failure mentions
 
-Failed Helm deploy alerts mention the person who created the assignment version
-being deployed. Description updates, config changes, and manual redeploy events
-do not change this selection.
+Failed Helm deploy alerts can mention the actor of a recent change in the five
+minutes before the first recorded deploy instruction: creation of the exact
+assignment or a config change for the same feature and environment. Global config
+and known description-only edits are ignored. If the newest candidate can't be
+verified (for example, a secret update), actors are ambiguous, or the actor has
+no Slack mapping, the alert is sent without a mention, not with an older actor.
+
+This is a best-effort hint. It does not check whether the config key was used;
+the recorded instruction timestamp does not guarantee that the deployment
+included a particular change or that the change caused the failure.
 
 Fasit maps audit identities directly to Slack member IDs, without GitHub or Slack
 identity lookups. The Helm deployment optionally reads a separately maintained

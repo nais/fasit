@@ -175,3 +175,52 @@ ORDER BY
 	created_at DESC
 LIMIT 1;
 
+-- name: LatestDeployActor :one
+WITH candidates AS (
+	SELECT
+		a.actor,
+		a.created_at,
+		CASE WHEN a.action <> 'updated' THEN
+			TRUE
+		WHEN a.metadata ->> 'secret' IS DISTINCT FROM 'true'
+			AND pg_input_is_valid(a.metadata ->> 'old', 'jsonb')
+			AND pg_input_is_valid(a.metadata ->> 'new', 'jsonb') THEN
+			(a.metadata ->> 'old')::JSONB <>(a.metadata ->> 'new')::JSONB
+		END AS value_changed
+	FROM
+		audits a
+	WHERE
+		a.feature = sqlc.arg(feature)
+		AND a.created_at >= sqlc.arg(window_start)
+		AND a.created_at < sqlc.arg(started_at)
+		AND ((a.object_type = 'assignment'
+				AND a.action = 'created'
+				AND a.metadata ->> 'assignmentId' = sqlc.arg(assignment_id)::UUID::TEXT)
+			OR (a.object_type = 'configuration'
+				AND a.environment_id = sqlc.arg(environment_id)::UUID
+				AND a.action IN ('created', 'updated', 'deleted')))
+),
+latest AS (
+	SELECT
+		actor,
+		value_changed
+	FROM
+		candidates
+	WHERE
+		value_changed IS DISTINCT FROM FALSE
+	ORDER BY
+		created_at DESC FETCH FIRST 1 ROW WITH TIES
+)
+SELECT
+	(
+		CASE WHEN bool_and(value_changed IS TRUE)
+			AND count(DISTINCT actor) = 1 THEN
+			min(actor)
+		ELSE
+			''
+		END)::TEXT AS actor
+FROM
+	latest
+HAVING
+	count(*) > 0;
+

@@ -56,6 +56,77 @@ func (q *Queries) Create(ctx context.Context, arg CreateParams) error {
 	return err
 }
 
+const latestDeployActor = `-- name: LatestDeployActor :one
+WITH candidates AS (
+	SELECT
+		a.actor,
+		a.created_at,
+		CASE WHEN a.action <> 'updated' THEN
+			TRUE
+		WHEN a.metadata ->> 'secret' IS DISTINCT FROM 'true'
+			AND pg_input_is_valid(a.metadata ->> 'old', 'jsonb')
+			AND pg_input_is_valid(a.metadata ->> 'new', 'jsonb') THEN
+			(a.metadata ->> 'old')::JSONB <>(a.metadata ->> 'new')::JSONB
+		END AS value_changed
+	FROM
+		audits a
+	WHERE
+		a.feature = $1
+		AND a.created_at >= $2
+		AND a.created_at < $3
+		AND ((a.object_type = 'assignment'
+				AND a.action = 'created'
+				AND a.metadata ->> 'assignmentId' = $4::UUID::TEXT)
+			OR (a.object_type = 'configuration'
+				AND a.environment_id = $5::UUID
+				AND a.action IN ('created', 'updated', 'deleted')))
+),
+latest AS (
+	SELECT
+		actor,
+		value_changed
+	FROM
+		candidates
+	WHERE
+		value_changed IS DISTINCT FROM FALSE
+	ORDER BY
+		created_at DESC FETCH FIRST 1 ROW WITH TIES
+)
+SELECT
+	(
+		CASE WHEN bool_and(value_changed IS TRUE)
+			AND count(DISTINCT actor) = 1 THEN
+			min(actor)
+		ELSE
+			''
+		END)::TEXT AS actor
+FROM
+	latest
+HAVING
+	count(*) > 0
+`
+
+type LatestDeployActorParams struct {
+	Feature       string
+	WindowStart   time.Time
+	StartedAt     time.Time
+	AssignmentID  uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+func (q *Queries) LatestDeployActor(ctx context.Context, arg LatestDeployActorParams) (string, error) {
+	row := q.db.QueryRow(ctx, latestDeployActor,
+		arg.Feature,
+		arg.WindowStart,
+		arg.StartedAt,
+		arg.AssignmentID,
+		arg.EnvironmentID,
+	)
+	var actor string
+	err := row.Scan(&actor)
+	return actor, err
+}
+
 const latestDisableReason = `-- name: LatestDisableReason :one
 SELECT
 	description

@@ -85,19 +85,31 @@ func (q *Queries) DeleteReleaseStatusesInEnvironment(ctx context.Context, enviro
 
 const latestDeployByDIID = `-- name: LatestDeployByDIID :one
 SELECT
-	environment_id,
-	feature_assignment_id,
-	feature_name,
-	feature_version,
-	hash,
-	created
+	d.environment_id,
+	d.feature_assignment_id,
+	d.feature_name,
+	d.feature_version,
+	d.hash,
+	d.created,
+	started.created AS started_at
 FROM
-	deploy_log
+	deploy_log d
+	JOIN LATERAL (
+		SELECT
+			created
+		FROM
+			deploy_log
+		WHERE
+			diid = d.diid
+		ORDER BY
+			created ASC,
+			id ASC
+		LIMIT 1) started ON TRUE
 WHERE
-	diid = $1
+	d.diid = $1
 ORDER BY
-	created DESC,
-	id DESC
+	d.created DESC,
+	d.id DESC
 LIMIT 1
 `
 
@@ -108,6 +120,7 @@ type LatestDeployByDIIDRow struct {
 	FeatureVersion      string
 	Hash                string
 	Created             time.Time
+	StartedAt           time.Time
 }
 
 func (q *Queries) LatestDeployByDIID(ctx context.Context, diid uuid.UUID) (LatestDeployByDIIDRow, error) {
@@ -120,6 +133,7 @@ func (q *Queries) LatestDeployByDIID(ctx context.Context, diid uuid.UUID) (Lates
 		&i.FeatureVersion,
 		&i.Hash,
 		&i.Created,
+		&i.StartedAt,
 	)
 	return i, err
 }

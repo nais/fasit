@@ -15,6 +15,7 @@ type Querier struct {
 	AuditCreateFunc                 func(ctx context.Context, arg auditsql.CreateParams) error
 	AuditListAssignmentCreatorsFunc func(ctx context.Context, assignmentIDs []string) ([]auditsql.ListAssignmentCreatorsRow, error)
 	AuditSearchRecentFunc           func(ctx context.Context, arg auditsql.SearchRecentParams) ([]auditsql.SearchRecentRow, error)
+	AuditLatestDeployActorFunc      func(ctx context.Context, arg auditsql.LatestDeployActorParams) (string, error)
 
 	// Creates records every Create call for assertion.
 	Creates []auditsql.CreateParams
@@ -75,5 +76,12 @@ func (f *Querier) SearchRecent(ctx context.Context, arg auditsql.SearchRecentPar
 }
 
 func (f *Querier) LatestDisableReason(_ context.Context, _ auditsql.LatestDisableReasonParams) (string, error) {
+	return "", nil
+}
+
+func (f *Querier) LatestDeployActor(ctx context.Context, arg auditsql.LatestDeployActorParams) (string, error) {
+	if f.AuditLatestDeployActorFunc != nil {
+		return f.AuditLatestDeployActorFunc(ctx, arg)
+	}
 	return "", nil
 }

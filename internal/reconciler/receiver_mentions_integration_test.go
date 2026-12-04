@@ -118,8 +118,8 @@ func TestReceiverAssignmentMentions(t *testing.T) {
 			}
 			if tc.auditError {
 				ctx = audit.RegisterTestDeps(ctx, &auditsqlfake.Querier{
-					AuditListAssignmentCreatorsFunc: func(context.Context, []string) ([]auditsql.ListAssignmentCreatorsRow, error) {
-						return nil, errors.New("audit lookup failed")
+					AuditLatestDeployActorFunc: func(context.Context, auditsql.LatestDeployActorParams) (string, error) {
+						return "", errors.New("audit lookup failed")
 					},
 				}, slog.Default())
 			}

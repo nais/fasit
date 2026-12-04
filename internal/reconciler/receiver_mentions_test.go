@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -96,12 +97,9 @@ func TestHelmFailureMentionsPreserveStatus(t *testing.T) {
 			log := slog.New(slog.NewTextHandler(&logs, nil))
 			lookups := 0
 			ctx := audit.RegisterTestDeps(context.Background(), &auditsqlfake.Querier{
-				AuditListAssignmentCreatorsFunc: func(_ context.Context, ids []string) ([]auditsql.ListAssignmentCreatorsRow, error) {
+				AuditLatestDeployActorFunc: func(context.Context, auditsql.LatestDeployActorParams) (string, error) {
 					lookups++
-					if tc.actor == "" {
-						return nil, tc.auditErr
-					}
-					return []auditsql.ListAssignmentCreatorsRow{{AssignmentID: ids[0], Actor: tc.actor}}, tc.auditErr
+					return tc.actor, tc.auditErr
 				},
 			}, log)
 			ctx = context.WithValue(ctx, envpkg.QuerierKey, &mentionEnvironmentQuerier{})
@@ -157,16 +155,14 @@ func TestFailedDeployUserID(t *testing.T) {
 				FeatureAssignmentID: uuid.New(),
 				EnvironmentID:       uuid.New(),
 				FeatureName:         "app",
+				StartedAt:           time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC),
 			}
 			q := &auditsqlfake.Querier{
-				AuditListAssignmentCreatorsFunc: func(_ context.Context, ids []string) ([]auditsql.ListAssignmentCreatorsRow, error) {
-					if len(ids) != 1 || ids[0] != deploy.FeatureAssignmentID.String() {
-						t.Errorf("unexpected audit lookup: %v", ids)
+				AuditLatestDeployActorFunc: func(_ context.Context, arg auditsql.LatestDeployActorParams) (string, error) {
+					if arg.AssignmentID != deploy.FeatureAssignmentID || arg.EnvironmentID != deploy.EnvironmentID || arg.Feature != deploy.FeatureName || !arg.StartedAt.Equal(deploy.StartedAt) {
+						t.Errorf("unexpected audit lookup: %+v", arg)
 					}
-					if tc.actor == "" {
-						return nil, tc.err
-					}
-					return []auditsql.ListAssignmentCreatorsRow{{AssignmentID: deploy.FeatureAssignmentID.String(), Actor: tc.actor}}, tc.err
+					return tc.actor, tc.err
 				},
 			}
 			ctx := audit.RegisterTestDeps(context.Background(), q, log)
