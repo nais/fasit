@@ -144,7 +144,7 @@ env_overrides AS (
 								AND (a.metadata ->> 'valueChanged' = 'true'
 									OR (a.metadata ->> 'valueChanged' IS NULL
 										AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
-										AND a.metadata ->> 'old' IS DISTINCT FROM a.metadata ->> 'new'))))))
+										AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
 			ORDER BY
 				a.created_at DESC,
 				a.id DESC

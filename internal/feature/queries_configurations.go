@@ -160,7 +160,7 @@ func CreateEnvConfig(ctx context.Context, c NewConfiguration) (*Configuration, e
 		envID:   &config.EnvironmentID,
 		secret:  c.Secret,
 		oldVal:  previousVal,
-		newVal:  value,
+		newVal:  config.Value,
 	}); err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func CreateGlobalConfig(ctx context.Context, c NewConfiguration) (*Configuration
 		envID:   nil,
 		secret:  c.Secret,
 		oldVal:  existingVal(hadExisting, existing.Value),
-		newVal:  value,
+		newVal:  config.Value,
 	}); err != nil {
 		return nil, err
 	}
