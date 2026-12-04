@@ -8,22 +8,25 @@ import (
 )
 
 type Config struct {
-	HTTPBindAddress           string `env:"HTTP_BIND_ADDRESS,default=:8080"`
-	APIHTTPBindAddress        string `env:"API_HTTP_BIND_ADDRESS,default=:8081"`
-	GRPCBindAddress           string `env:"GRPC_BIND_ADDRESS,default=:4444"`
-	FasitdGRPCBindAddress     string `env:"FASITD_GRPC_BIND_ADDRESS,default=:4445"`
-	DBConnectionDSN           string `env:"FASIT_DBCONN_STRING,default=postgres://postgres:postgres@localhost:5432/fasit?sslmode=disable"`
-	LogLevel                  string `env:"LOG_LEVEL,default=info"`
-	GCPProjectID              string `env:"GCP_PROJECT_ID,default=nais-local-dev"`
-	StatusSubscriptionID      string `env:"PUBSUB_STATUS_SUBSCRIPTION_ID,default=fasit-subscription"`
-	InsecureSkipProxy         bool   `env:"INSECURE_SKIP_PROXY,default=false"`
-	IAPAudience               string `env:"FASIT_IAP_AUDIENCE"`
-	ZitadelIssuer             string `env:"ZITADEL_ISSUER"`
-	ZitadelProjectID          string `env:"ZITADEL_PROJECT_ID"`
-	ZitadelOrgID              string `env:"ZITADEL_ORG_ID"`
-	GitHubOIDCAudience        string `env:"GITHUB_OIDC_AUDIENCE,default=https://fasit-api.nais.io"`
-	SlackAPIToken             string `env:"SLACK_API_TOKEN"`
-	SlackChannelFeatureAlerts string `env:"SLACK_CHANNEL_FEATURE_ALERTS"`
+	HTTPBindAddress             string   `env:"HTTP_BIND_ADDRESS,default=:8080"`
+	APIHTTPBindAddress          string   `env:"API_HTTP_BIND_ADDRESS,default=:8081"`
+	GRPCBindAddress             string   `env:"GRPC_BIND_ADDRESS,default=:4444"`
+	FasitdGRPCBindAddress       string   `env:"FASITD_GRPC_BIND_ADDRESS,default=:4445"`
+	DBConnectionDSN             string   `env:"FASIT_DBCONN_STRING,default=postgres://postgres:postgres@localhost:5432/fasit?sslmode=disable"`
+	LogLevel                    string   `env:"LOG_LEVEL,default=info"`
+	GCPProjectID                string   `env:"GCP_PROJECT_ID,default=nais-local-dev"`
+	StatusSubscriptionID        string   `env:"PUBSUB_STATUS_SUBSCRIPTION_ID,default=fasit-subscription"`
+	InsecureSkipProxy           bool     `env:"INSECURE_SKIP_PROXY,default=false"`
+	IAPAudience                 string   `env:"FASIT_IAP_AUDIENCE"`
+	ZitadelIssuer               string   `env:"ZITADEL_ISSUER"`
+	ZitadelProjectID            string   `env:"ZITADEL_PROJECT_ID"`
+	ZitadelOrgID                string   `env:"ZITADEL_ORG_ID"`
+	GitHubOIDCAudience          string   `env:"GITHUB_OIDC_AUDIENCE,default=https://fasit-api.nais.io"`
+	WorkloadOIDCIssuer          string   `env:"WORKLOAD_OIDC_ISSUER"`
+	WorkloadOIDCAudience        string   `env:"WORKLOAD_OIDC_AUDIENCE,default=https://fasit-api.nais.io"`
+	WorkloadOIDCAllowedSubjects []string `env:"WORKLOAD_OIDC_ALLOWED_SUBJECTS"`
+	SlackAPIToken               string   `env:"SLACK_API_TOKEN"`
+	SlackChannelFeatureAlerts   string   `env:"SLACK_CHANNEL_FEATURE_ALERTS"`
 
 	// LocalFakeNaisd replaces the Pub/Sub round-trip to naisd with an in-process
 	// fake. Local development only; never enable in production.

@@ -421,3 +421,64 @@ func (q *Queries) ListFeatures(ctx context.Context) ([]ListFeaturesRow, error) {
 	}
 	return items, nil
 }
+
+const listTenantsWithEnvironments = `-- name: ListTenantsWithEnvironments :many
+SELECT
+	t.id AS tenant_id,
+	t.name AS tenant_name,
+	e.id,
+	e.name,
+	e.kind,
+	e.labels,
+	e.reconcile,
+	ev.value AS gcp_project_id
+FROM
+	tenants t
+	JOIN environments e ON e.tenant_id = t.id
+	LEFT JOIN environment_values ev ON ev.environment_id = e.id
+		AND ev.key = 'project_id'
+		AND ev.secret = FALSE
+	ORDER BY
+		t.name,
+		e.name
+`
+
+type ListTenantsWithEnvironmentsRow struct {
+	TenantID     uuid.UUID
+	TenantName   string
+	ID           uuid.UUID
+	Name         string
+	Kind         types.EnvironmentKind
+	Labels       types.EnvironmentLabels
+	Reconcile    bool
+	GcpProjectID []byte
+}
+
+func (q *Queries) ListTenantsWithEnvironments(ctx context.Context) ([]ListTenantsWithEnvironmentsRow, error) {
+	rows, err := q.db.Query(ctx, listTenantsWithEnvironments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantsWithEnvironmentsRow{}
+	for rows.Next() {
+		var i ListTenantsWithEnvironmentsRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.TenantName,
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Labels,
+			&i.Reconcile,
+			&i.GcpProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

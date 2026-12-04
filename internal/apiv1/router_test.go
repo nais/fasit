@@ -46,6 +46,7 @@ const bearerForTestIssuer = "Bearer eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJodHRwczovL2l
 func TestRouteAuthorizationMatrix(t *testing.T) {
 	zitadel := auth.Principal{Kind: auth.PrincipalZitadel, Actor: "op@nais.io"}
 	github := auth.Principal{Kind: auth.PrincipalGitHub, Actor: "bot@nais/repo/42"}
+	workload := auth.Principal{Kind: auth.PrincipalWorkload, Actor: "system:serviceaccount:nais-system:m8e"}
 
 	tests := []struct {
 		name       string
@@ -55,9 +56,12 @@ func TestRouteAuthorizationMatrix(t *testing.T) {
 		wantStatus int
 	}{
 		{"zitadel cannot POST assignment", zitadel, http.MethodPost, "/api/v1/assignments", http.StatusForbidden},
+		{"github cannot list tenants", github, http.MethodGet, "/api/v1/tenants", http.StatusForbidden},
 		{"github cannot list environments", github, http.MethodGet, "/api/v1/environments", http.StatusForbidden},
 		{"github cannot list features", github, http.MethodGet, "/api/v1/features", http.StatusForbidden},
 		{"github cannot list assignments", github, http.MethodGet, "/api/v1/assignments", http.StatusForbidden},
+		{"workload cannot list environments", workload, http.MethodGet, "/api/v1/environments", http.StatusForbidden},
+		{"workload cannot POST assignment", workload, http.MethodPost, "/api/v1/assignments", http.StatusForbidden},
 		{"zitadel allowed on get assignment", zitadel, http.MethodGet, "/api/v1/assignments/not-a-uuid", http.StatusBadRequest},
 		{"github allowed on get assignment", github, http.MethodGet, "/api/v1/assignments/not-a-uuid", http.StatusBadRequest},
 	}

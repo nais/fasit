@@ -4,12 +4,9 @@ package sqlgen
 
 import (
 	"context"
-
-	"github.com/google/uuid"
 )
 
 type Querier interface {
-	GetFeatureAssignment(ctx context.Context, id uuid.UUID) (GetFeatureAssignmentRow, error)
 	ListTenantsWithEnvironments(ctx context.Context) ([]ListTenantsWithEnvironmentsRow, error)
 }
 

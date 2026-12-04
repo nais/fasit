@@ -30,13 +30,7 @@ func SetupRouter(ctx context.Context, loadContext contextloader.LoaderFunc, pool
 	router.Use(contextMiddleware(loadContext))
 	router.Handle("/metrics", promhttp.Handler())
 
-	handler, err := NewHttpHandler(ctx, pool, log)
-	if err != nil {
-		return nil, fmt.Errorf("error creating deployment http handler: %w", err)
-	}
-	handler.AllowAll = insecureSkipProxy
-	router.Post("/github/deployment", handler.CreateFeatureAssignment)
-	router.Get("/github/deployment/{id}", handler.GetFeatureAssignment)
+	handler := NewHttpHandler(pool, log)
 	router.Get("/api/tenants", handler.GetTenants)
 	uiServer := uiserver.New(ui.SiteFS, meter, appVersion, fasitdStatus)
 	router.Mount("/", iapMW(uiServer.Routes()))

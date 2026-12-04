@@ -34,6 +34,11 @@ func newRouter(h *Handler, loadContext contextloader.LoaderFunc, authMW func(htt
 		r.Use(requestLogger(log))
 
 		r.Group(func(r chi.Router) {
+			r.Use(auth.RequirePrincipals(log, auth.PrincipalZitadel, auth.PrincipalWorkload))
+			r.Get("/tenants", h.ListTenants)
+		})
+
+		r.Group(func(r chi.Router) {
 			r.Use(auth.RequirePrincipals(log, auth.PrincipalZitadel))
 			r.Get("/environments", h.ListEnvironments)
 			r.Get("/features", h.ListFeatures)

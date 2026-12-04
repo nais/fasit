@@ -42,6 +42,48 @@ func NewHandler(programContext context.Context, querier sqlgen.Querier, log *slo
 	}
 }
 
+func (h *Handler) ListTenants(w http.ResponseWriter, r *http.Request) {
+	rows, err := h.querier.ListTenantsWithEnvironments(r.Context())
+	if err != nil {
+		h.log.With("err", err).Error("list tenants")
+		h.writeError(w, http.StatusInternalServerError, "unable to list tenants")
+		return
+	}
+
+	tenants := make([]Tenant, 0)
+	tenantIndex := make(map[uuid.UUID]int)
+	for _, row := range rows {
+		env, err := environmentFromRow(sqlgen.ListEnvironmentsRow{
+			ID:           row.ID,
+			TenantName:   row.TenantName,
+			Name:         row.Name,
+			Kind:         row.Kind,
+			Labels:       row.Labels,
+			Reconcile:    row.Reconcile,
+			GcpProjectID: row.GcpProjectID,
+		})
+		if err != nil {
+			h.log.With("err", err, "environment_id", row.ID).Error("decode environment")
+			h.writeError(w, http.StatusInternalServerError, "unable to decode environment")
+			return
+		}
+
+		i, ok := tenantIndex[row.TenantID]
+		if !ok {
+			i = len(tenants)
+			tenantIndex[row.TenantID] = i
+			tenants = append(tenants, Tenant{
+				ID:           row.TenantID,
+				Name:         row.TenantName,
+				Environments: make([]Environment, 0),
+			})
+		}
+		tenants[i].Environments = append(tenants[i].Environments, env)
+	}
+
+	h.writeJSON(w, http.StatusOK, tenants)
+}
+
 func (h *Handler) ListEnvironments(w http.ResponseWriter, r *http.Request) {
 	selector, err := parseLabelQuery(r)
 	if err != nil {

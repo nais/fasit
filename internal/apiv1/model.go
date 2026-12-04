@@ -9,6 +9,12 @@ import (
 	"github.com/nais/fasit/internal/model"
 )
 
+type Tenant struct {
+	ID           uuid.UUID     `json:"id"`
+	Name         string        `json:"name"`
+	Environments []Environment `json:"environments"`
+}
+
 type Environment struct {
 	ID           uuid.UUID             `json:"id"`
 	Tenant       string                `json:"tenant"`
