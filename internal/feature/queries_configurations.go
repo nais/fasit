@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -160,7 +159,7 @@ func CreateEnvConfig(ctx context.Context, c NewConfiguration) (*Configuration, e
 		envID:   &config.EnvironmentID,
 		secret:  c.Secret,
 		oldVal:  previousVal,
-		newVal:  config.Value,
+		newVal:  value,
 	}); err != nil {
 		return nil, err
 	}
@@ -207,7 +206,7 @@ func CreateGlobalConfig(ctx context.Context, c NewConfiguration) (*Configuration
 		envID:   nil,
 		secret:  c.Secret,
 		oldVal:  existingVal(hadExisting, existing.Value),
-		newVal:  config.Value,
+		newVal:  value,
 	}); err != nil {
 		return nil, err
 	}
@@ -384,10 +383,7 @@ type configAuditInfo struct {
 
 func configChangeMetadata(info configAuditInfo) map[string]string {
 	if info.secret {
-		return map[string]string{
-			"secret":       "true",
-			"valueChanged": strconv.FormatBool(!bytes.Equal(info.oldVal, info.newVal)),
-		}
+		return map[string]string{"secret": "true"}
 	}
 	m := map[string]string{}
 	if info.oldVal != nil {

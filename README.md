@@ -71,25 +71,16 @@ See `mise run --list` for all available tasks.
 
 ## Slack deploy failure mentions
 
-Failed Helm deploy alerts mention the actor of the latest relevant change before
-the deploy instruction was first recorded: assignment creation, or a config value
-creation/update/deletion for the feature globally or in the deployed environment.
-Only config keys used by that feature version and environment kind count; global
-values shadowed by environment overrides do not count. Assignment and config
-description-only updates, environment/management values, and manual redeploy
-events do not change this selection.
+Failed Helm deploy alerts can mention the actor of a recent change in the five
+minutes before the first recorded deploy instruction: creation of the exact
+assignment or a config change for the same feature and environment. Global config
+and known description-only edits are ignored. If the newest candidate can't be
+verified (for example, a secret update), actors are ambiguous, or the actor has
+no Slack mapping, the alert is sent without a mention, not with an older actor.
 
-When an override lacks pre-start audit history, its first later config event can
-reconstruct whether it existed at deploy start. Later events do not select actors.
-Config history before the latest feature deletion at deploy start is excluded;
-later override reconstruction stops at the next feature deletion. Omitted feature
-values are treated as having no config keys, preserving the creator fallback.
-
-This is best-effort attribution from audit history, not proof that one particular
-change caused the failure. If no relevant config change is recorded, the assignment
-creator is used. Older secret updates without value-change metadata cannot be
-distinguished from description updates and are excluded. New secret audit entries
-record only whether the value changed, never the secret value.
+This is a best-effort hint. It does not check whether the config key was used;
+the recorded instruction timestamp does not guarantee that the deployment
+included a particular change or that the change caused the failure.
 
 Fasit maps audit identities directly to Slack member IDs, without GitHub or Slack
 identity lookups. The Helm deployment optionally reads a separately maintained

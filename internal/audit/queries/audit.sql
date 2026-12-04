@@ -176,166 +176,51 @@ ORDER BY
 LIMIT 1;
 
 -- name: LatestDeployActor :one
-WITH feature_history AS (
+WITH candidates AS (
 	SELECT
-		COALESCE(MAX(a.created_at) FILTER (WHERE a.created_at <= sqlc.arg(started_at)), '-infinity'::TIMESTAMPTZ) AS deleted_before_start,
-		COALESCE(MIN(a.created_at) FILTER (WHERE a.created_at > sqlc.arg(started_at)), 'infinity'::TIMESTAMPTZ) AS deleted_after_start
+		a.actor,
+		a.created_at,
+		CASE WHEN a.action <> 'updated' THEN
+			TRUE
+		WHEN a.metadata ->> 'secret' IS DISTINCT FROM 'true'
+			AND pg_input_is_valid(a.metadata ->> 'old', 'jsonb')
+			AND pg_input_is_valid(a.metadata ->> 'new', 'jsonb') THEN
+			(a.metadata ->> 'old')::JSONB <>(a.metadata ->> 'new')::JSONB
+		END AS value_changed
 	FROM
 		audits a
 	WHERE
 		a.feature = sqlc.arg(feature)
-		AND a.object_type = 'feature'
-		AND a.action = 'deleted'
-		AND a.environment_id IS NULL
+		AND a.created_at >= sqlc.arg(window_start)
+		AND a.created_at < sqlc.arg(started_at)
+		AND ((a.object_type = 'assignment'
+				AND a.action = 'created'
+				AND a.metadata ->> 'assignmentId' = sqlc.arg(assignment_id)::UUID::TEXT)
+			OR (a.object_type = 'configuration'
+				AND a.environment_id = sqlc.arg(environment_id)::UUID
+				AND a.action IN ('created', 'updated', 'deleted')))
 ),
-config_keys AS (
+latest AS (
 	SELECT
-		v.key
+		actor,
+		value_changed
 	FROM
-		feature_assignments fa
-		JOIN feature_data fd ON fd.name = fa.feature_name
-			AND fd.version = fa.version
-		JOIN environments e ON e.id = sqlc.arg(environment_id)::UUID
-		CROSS JOIN LATERAL jsonb_each(COALESCE(NULLIF(fd."values", 'null'::JSONB), '{}'::JSONB)) AS v(key,
-			value)
+		candidates
 	WHERE
-		fa.id = sqlc.arg(assignment_id)::UUID
-		AND fa.feature_name = sqlc.arg(feature)
-		AND v.value -> 'config' IS NOT NULL
-		AND v.value -> 'config' <> 'null'::JSONB
-		AND NOT (COALESCE(v.value -> 'ignoreKind', '[]'::JSONB) ? e.kind::TEXT)
-),
-env_config_state AS (
-	SELECT DISTINCT ON (a.object_id)
-		a.object_id,
-		a.action
-	FROM
-		audits a
-	WHERE
-		a.feature = sqlc.arg(feature)
-		AND a.object_type = 'configuration'
-		AND a.environment_id = sqlc.arg(environment_id)::UUID
-		AND a.action IN ('created', 'updated', 'deleted')
-		AND a.created_at <= sqlc.arg(started_at)
-		AND a.created_at >(
-			SELECT
-				deleted_before_start
-			FROM
-				feature_history)
-		ORDER BY
-			a.object_id,
-			a.created_at DESC,
-			a.id DESC
-),
-env_config_next_state AS (
-	SELECT DISTINCT ON (a.object_id)
-		a.object_id,
-		a.action
-	FROM
-		audits a
-	WHERE
-		a.feature = sqlc.arg(feature)
-		AND a.object_type = 'configuration'
-		AND a.environment_id = sqlc.arg(environment_id)::UUID
-		AND a.action IN ('created', 'updated', 'deleted')
-		AND a.created_at > sqlc.arg(started_at)
-		AND a.created_at <(
-			SELECT
-				deleted_after_start
-			FROM
-				feature_history)
-		ORDER BY
-			a.object_id,
-			a.created_at,
-			a.id
-),
-env_overrides AS (
-	SELECT
-		object_id
-	FROM
-		env_config_state
-	WHERE
-		action <> 'deleted'
-	UNION
-	SELECT
-		n.object_id
-	FROM
-		env_config_next_state n
-	WHERE
-		n.action IN ('updated', 'deleted')
-		AND NOT EXISTS (
-			SELECT
-				1
-			FROM
-				env_config_state s
-			WHERE
-				s.object_id = n.object_id)
-		UNION
-		SELECT
-			c.feature || '/' || c.key AS object_id
-		FROM
-			configurations_environment c
-		WHERE
-			c.feature = sqlc.arg(feature)
-			AND c.environment_id = sqlc.arg(environment_id)::UUID
-			AND c.created <= sqlc.arg(started_at)
-			AND c.created >(
-				SELECT
-					deleted_before_start
-				FROM
-					feature_history)
-				AND NOT EXISTS (
-					SELECT
-						1
-					FROM
-						env_config_state s
-					WHERE
-						s.object_id = c.feature || '/' || c.key)
-					AND NOT EXISTS (
-						SELECT
-							1
-						FROM
-							env_config_next_state n
-						WHERE
-							n.object_id = c.feature || '/' || c.key))
-				SELECT
-					a.actor
-				FROM
-					audits a
-				WHERE
-					a.feature = sqlc.arg(feature)
-					AND a.created_at <= sqlc.arg(started_at)
-					AND ((a.object_type = 'assignment'
-							AND a.action = 'created'
-							AND a.metadata ->> 'assignmentId' = sqlc.arg(assignment_id)::UUID::TEXT)
-						OR (a.object_type = 'configuration'
-							AND a.created_at >(
-								SELECT
-									deleted_before_start
-								FROM
-									feature_history)
-								AND a.object_id IN (
-									SELECT
-										sqlc.arg(feature)::TEXT || '/' || key
-									FROM
-										config_keys)
-									AND (a.environment_id = sqlc.arg(environment_id)::UUID
-										OR (a.environment_id IS NULL
-											AND NOT EXISTS (
-												SELECT
-													1
-												FROM
-													env_overrides s
-												WHERE
-													s.object_id = a.object_id)))
-										AND (a.action IN ('created', 'deleted')
-											OR (a.action = 'updated'
-												AND (a.metadata ->> 'valueChanged' = 'true'
-													OR (a.metadata ->> 'valueChanged' IS NULL
-														AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
-														AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
-							ORDER BY
-								a.created_at DESC,
-								a.id DESC
-							LIMIT 1;
+		value_changed IS DISTINCT FROM FALSE
+	ORDER BY
+		created_at DESC FETCH FIRST 1 ROW WITH TIES
+)
+SELECT
+	(
+		CASE WHEN bool_and(value_changed IS TRUE)
+			AND count(DISTINCT actor) = 1 THEN
+			min(actor)
+		ELSE
+			''
+		END)::TEXT AS actor
+FROM
+	latest
+HAVING
+	count(*) > 0;
 

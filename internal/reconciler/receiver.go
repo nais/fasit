@@ -25,6 +25,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
+const failedDeployMentionWindow = 5 * time.Minute
+
 type ReceiverClient interface {
 	Receive(ctx context.Context, f func(ctx context.Context, msg message.Status) error) error
 }
@@ -172,13 +174,18 @@ func (r *Receiver) handlerHelm(ctx context.Context, status message.Status) error
 
 func (r *Receiver) failedDeployUserID(ctx context.Context, deploy reconcilersql.LatestDeployByDIIDRow) string {
 	log := r.log.With("assignment_id", deploy.FeatureAssignmentID, "feature", deploy.FeatureName, "environment_id", deploy.EnvironmentID)
-	actor, err := audit.LatestDeployActor(ctx, deploy.FeatureName, deploy.FeatureAssignmentID, deploy.EnvironmentID, deploy.StartedAt)
+	actor, err := audit.LatestDeployActor(ctx, deploy.FeatureName, deploy.FeatureAssignmentID, deploy.EnvironmentID,
+		deploy.StartedAt.Add(-failedDeployMentionWindow), deploy.StartedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		log.Warn("no relevant change actor found for failed deploy")
+		log.Warn("no recent change found for failed deploy")
 		return ""
 	}
 	if err != nil {
 		log.With("err", err).Error("looking up relevant change actor for failed deploy")
+		return ""
+	}
+	if actor == "" {
+		log.Warn("ambiguous recent change actor for failed deploy")
 		return ""
 	}
 	id := r.slackUsers.UserID(actor)

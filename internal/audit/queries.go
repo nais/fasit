@@ -80,11 +80,12 @@ func AssignmentCreators(ctx context.Context, assignmentIDs []uuid.UUID) (map[uui
 	return creators, nil
 }
 
-func LatestDeployActor(ctx context.Context, feature string, assignmentID, environmentID uuid.UUID, startedAt time.Time) (string, error) {
+func LatestDeployActor(ctx context.Context, feature string, assignmentID, environmentID uuid.UUID, windowStart, startedAt time.Time) (string, error) {
 	actor, err := querier(ctx).LatestDeployActor(ctx, auditsql.LatestDeployActorParams{
 		Feature:       feature,
 		AssignmentID:  assignmentID,
 		EnvironmentID: environmentID,
+		WindowStart:   windowStart,
 		StartedAt:     startedAt,
 	})
 	if err != nil {
