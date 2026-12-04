@@ -14,6 +14,6 @@ func (f *FakeSlackClient) PostMessage(channelName string, msgOptions []slack.Msg
 	return "", "", nil
 }
 
-func (f *FakeSlackClient) GetFeatureDeployFailedMessageOptions(feature, tenant, environment string) []slack.MsgOption {
+func (f *FakeSlackClient) GetFeatureDeployFailedMessageOptions(feature, tenant, environment string, userID ...string) []slack.MsgOption {
 	return nil
 }

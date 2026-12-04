@@ -13,6 +13,7 @@ import (
 	"github.com/hashicorp/go-multierror"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nais/fasit/internal/audit"
 	"github.com/nais/fasit/internal/dbtx"
 	envpkg "github.com/nais/fasit/internal/environment"
 	"github.com/nais/fasit/internal/feature"
@@ -33,12 +34,13 @@ type Receiver struct {
 	log            *slog.Logger
 	slack          slack.SlackClient
 	slackChannel   string
+	slackUsers     slack.UserMappings
 	messagesRecv   metric.Int64Counter
 	deployDuration metric.Float64Histogram
 	querier        reconcilersql.Querier
 }
 
-func NewReceiver(pool *pgxpool.Pool, mgr ReceiverClient, log *slog.Logger, slackClient slack.SlackClient, slackChannel string, meter metric.Meter) *Receiver {
+func NewReceiver(pool *pgxpool.Pool, mgr ReceiverClient, log *slog.Logger, slackClient slack.SlackClient, slackChannel string, meter metric.Meter, users ...slack.UserMappings) *Receiver {
 	messagesRecv, err := meter.Int64Counter(
 		"status_messages_received_total",
 		metric.WithDescription("Total status messages received from naisd, by type"),
@@ -64,6 +66,9 @@ func NewReceiver(pool *pgxpool.Pool, mgr ReceiverClient, log *slog.Logger, slack
 		messagesRecv:   messagesRecv,
 		deployDuration: deployDuration,
 		querier:        reconcilersql.New(pool),
+	}
+	if len(users) > 0 {
+		receiver.slackUsers = users[0]
 	}
 	return receiver
 }
@@ -132,7 +137,8 @@ func (r *Receiver) handlerHelm(ctx context.Context, status message.Status) error
 			return fmt.Errorf("getting tenant: %w", err)
 		}
 
-		slackMsg := r.slack.GetFeatureDeployFailedMessageOptions(deploy.FeatureName, tenant.Name, env.Name)
+		userID := r.failedDeployUserID(ctx, deploy)
+		slackMsg := r.slack.GetFeatureDeployFailedMessageOptions(deploy.FeatureName, tenant.Name, env.Name, userID)
 		if _, _, err := r.slack.PostMessage(r.slackChannel, slackMsg); err != nil {
 			r.log.With("err", err).Error("sending slack message")
 		}
@@ -162,6 +168,25 @@ func (r *Receiver) handlerHelm(ctx context.Context, status message.Status) error
 	}
 
 	return nil
+}
+
+func (r *Receiver) failedDeployUserID(ctx context.Context, deploy reconcilersql.LatestDeployByDIIDRow) string {
+	log := r.log.With("assignment_id", deploy.FeatureAssignmentID, "feature", deploy.FeatureName, "environment_id", deploy.EnvironmentID)
+	creators, err := audit.AssignmentCreators(ctx, []uuid.UUID{deploy.FeatureAssignmentID})
+	if err != nil {
+		log.With("err", err).Error("looking up assignment creator for failed deploy")
+		return ""
+	}
+	actor, ok := creators[deploy.FeatureAssignmentID]
+	if !ok {
+		log.Warn("no assignment creator found for failed deploy")
+		return ""
+	}
+	id := r.slackUsers.UserID(actor)
+	if id == "" {
+		log.Warn("no Slack user mapping for failed deploy assignment creator")
+	}
+	return id
 }
 
 func (r *Receiver) releaseStatus(ctx context.Context, msg message.Status) error {

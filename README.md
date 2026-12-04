@@ -69,6 +69,40 @@ reproduce a demo mix of FAILED and PENDING features.
 
 See `mise run --list` for all available tasks.
 
+## Slack deploy failure mentions
+
+Failed Helm deploy alerts mention the person who created the assignment version
+being deployed. Description updates, config changes, and manual redeploy events
+do not change this selection.
+
+Fasit maps audit identities directly to Slack member IDs, without GitHub or Slack
+identity lookups. The Helm deployment optionally reads a separately maintained
+Secret in the nais-io cluster:
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fasit-slack-users
+  namespace: nais-system
+type: Opaque
+stringData:
+  SLACK_GITHUB_USERS: |
+    {"github-user": "U0123456789"}
+  SLACK_EMAIL_USERS: |
+    {"user@nais.io": "U0123456789"}
+```
+
+GitHub logins are matched case-insensitively; email addresses are matched exactly.
+Use the same Slack member ID for both identities of a person. Keep populated
+mappings outside this repository. No Terraform changes or `users:read.email`
+permission are required.
+
+If the Secret, mapping, or audit history is missing, Fasit sends the usual alert
+without a mention and logs the reason. Invalid supplied JSON or mapping entries
+cause a configuration error at startup. Restart the pods after updating the
+Secret, since it is read through environment variables.
+
 ## Testing
 
 ```sh

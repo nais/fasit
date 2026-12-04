@@ -11,7 +11,7 @@ type Slack struct {
 
 type SlackClient interface {
 	PostMessage(channelName string, msgOptions []slack.MsgOption) (string, string, error)
-	GetFeatureDeployFailedMessageOptions(feature, tenant, environment string) []slack.MsgOption
+	GetFeatureDeployFailedMessageOptions(feature, tenant, environment string, userID ...string) []slack.MsgOption
 }
 
 // New creates a new Slack client
