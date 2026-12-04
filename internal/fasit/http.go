@@ -63,6 +63,18 @@ func newAPIHTTPServer(ctx context.Context, loadContext contextloader.LoaderFunc,
 		}
 		verifiers = append(verifiers, ghVerifier)
 
+		if cfg.WorkloadOIDCIssuer != "" || len(cfg.WorkloadOIDCAllowedSubjects) > 0 {
+			workloadVerifier, err := auth.NewWorkloadOIDCVerifier(auth.WorkloadConfig{
+				Issuer:          cfg.WorkloadOIDCIssuer,
+				Audience:        cfg.WorkloadOIDCAudience,
+				AllowedSubjects: cfg.WorkloadOIDCAllowedSubjects,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("setting up workload oidc auth: %w", err)
+			}
+			verifiers = append(verifiers, workloadVerifier)
+		}
+
 		authMW, err = auth.NewBearerMiddleware(verifiers, log)
 		if err != nil {
 			return nil, fmt.Errorf("setting up api bearer auth: %w", err)

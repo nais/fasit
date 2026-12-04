@@ -23,31 +23,6 @@ type Environment struct {
 	OidcDiscoveryUrl *string
 }
 
-type FeatureAssignment struct {
-	ID          uuid.UUID
-	FeatureName string
-	Version     string
-	Target      types.EnvironmentLabels
-	Created     time.Time
-	GhRef       []byte
-	Description *string
-	Active      bool
-}
-
-type FeatureDatum struct {
-	Name          string
-	Version       string
-	Chart         string
-	Description   string
-	Source        string
-	Kinds         []types.EnvironmentKind
-	Dependencies  []byte
-	Values        []byte
-	DefaultValues []byte
-	Timeout       int64
-	TplDetails    []byte
-}
-
 type Tenant struct {
 	ID           uuid.UUID
 	Name         string

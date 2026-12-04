@@ -28,6 +28,7 @@ type PrincipalKind string
 const (
 	PrincipalZitadel  PrincipalKind = "zitadel"
 	PrincipalGitHub   PrincipalKind = "github"
+	PrincipalWorkload PrincipalKind = "workload"
 	PrincipalLocalDev PrincipalKind = "local-dev"
 )
 
@@ -40,6 +41,12 @@ type ZitadelConfig struct {
 	Issuer    string
 	ProjectID string
 	OrgID     string
+}
+
+type WorkloadConfig struct {
+	Issuer          string
+	Audience        string
+	AllowedSubjects []string
 }
 
 type BearerVerifier interface {
@@ -216,6 +223,57 @@ func (v *githubOIDCVerifier) Verify(ctx context.Context, rawToken string) (Princ
 
 	actor := claims.Actor + "@" + claims.Repository + "/" + claims.RunID
 	return Principal{Kind: PrincipalGitHub, Actor: actor}, nil
+}
+
+type workloadOIDCVerifier struct {
+	oidc            lazyOIDCVerifier
+	allowedSubjects map[string]struct{}
+}
+
+func NewWorkloadOIDCVerifier(cfg WorkloadConfig) (BearerVerifier, error) {
+	issuer := strings.TrimRight(cfg.Issuer, "/")
+	if issuer == "" || cfg.Audience == "" {
+		return nil, fmt.Errorf("workload issuer and audience must be set")
+	}
+
+	allowed := make(map[string]struct{}, len(cfg.AllowedSubjects))
+	for _, s := range cfg.AllowedSubjects {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			continue
+		}
+		allowed[s] = struct{}{}
+	}
+	if len(allowed) == 0 {
+		return nil, fmt.Errorf("at least one allowed workload subject must be set")
+	}
+
+	return &workloadOIDCVerifier{
+		oidc:            lazyOIDCVerifier{issuer: issuer, clientID: cfg.Audience},
+		allowedSubjects: allowed,
+	}, nil
+}
+
+func (v *workloadOIDCVerifier) Issuer() string {
+	return v.oidc.issuer
+}
+
+func (v *workloadOIDCVerifier) Verify(ctx context.Context, rawToken string) (Principal, error) {
+	verifier, err := v.oidc.get(ctx)
+	if err != nil {
+		return Principal{}, &tokenAuthError{status: http.StatusServiceUnavailable, msg: "authentication provider unavailable", err: err}
+	}
+
+	token, err := verifier.Verify(ctx, rawToken)
+	if err != nil {
+		return Principal{}, &tokenAuthError{status: http.StatusUnauthorized, msg: "invalid token", err: err}
+	}
+
+	if _, ok := v.allowedSubjects[token.Subject]; !ok {
+		return Principal{}, &tokenAuthError{status: http.StatusForbidden, msg: "forbidden"}
+	}
+
+	return Principal{Kind: PrincipalWorkload, Actor: token.Subject}, nil
 }
 
 func NewBearerMiddleware(verifiers []BearerVerifier, log *slog.Logger) (func(http.Handler) http.Handler, error) {

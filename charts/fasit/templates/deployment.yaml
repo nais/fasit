@@ -51,6 +51,14 @@ spec:
           env:
             - name: GCP_PROJECT_ID
               value: nais-io
+            {{- if .Values.workloadAuth.issuer }}
+            - name: WORKLOAD_OIDC_ISSUER
+              value: {{ .Values.workloadAuth.issuer | quote }}
+            - name: WORKLOAD_OIDC_AUDIENCE
+              value: {{ .Values.workloadAuth.audience | quote }}
+            - name: WORKLOAD_OIDC_ALLOWED_SUBJECTS
+              value: {{ join "," .Values.workloadAuth.allowedSubjects | quote }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "fasit.fullname" . }}

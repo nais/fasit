@@ -1,3 +1,23 @@
+-- name: ListTenantsWithEnvironments :many
+SELECT
+	t.id AS tenant_id,
+	t.name AS tenant_name,
+	e.id,
+	e.name,
+	e.kind,
+	e.labels,
+	e.reconcile,
+	ev.value AS gcp_project_id
+FROM
+	tenants t
+	JOIN environments e ON e.tenant_id = t.id
+	LEFT JOIN environment_values ev ON ev.environment_id = e.id
+		AND ev.key = 'project_id'
+		AND ev.secret = FALSE
+	ORDER BY
+		t.name,
+		e.name;
+
 -- name: ListEnvironments :many
 SELECT
 	e.id,

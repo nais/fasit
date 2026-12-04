@@ -17,6 +17,7 @@ type Querier interface {
 	ListEnvironments(ctx context.Context) ([]ListEnvironmentsRow, error)
 	ListFeatureVersions(ctx context.Context, featureName string) ([]ListFeatureVersionsRow, error)
 	ListFeatures(ctx context.Context) ([]ListFeaturesRow, error)
+	ListTenantsWithEnvironments(ctx context.Context) ([]ListTenantsWithEnvironmentsRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

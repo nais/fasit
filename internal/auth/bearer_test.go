@@ -483,3 +483,73 @@ func TestGitHubOIDCVerifierCryptographicChecks(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkloadOIDCVerifierCryptographicChecks(t *testing.T) {
+	issuer := newOIDCTestIssuer(t)
+	v, err := NewWorkloadOIDCVerifier(WorkloadConfig{
+		Issuer:          issuer.issuerURL,
+		Audience:        "https://fasit-api.nais.io",
+		AllowedSubjects: []string{"system:serviceaccount:nais-system:m8e"},
+	})
+	if err != nil {
+		t.Fatalf("NewWorkloadOIDCVerifier: %v", err)
+	}
+
+	now := time.Now()
+	baseClaims := func() map[string]any {
+		return map[string]any{
+			"iss": issuer.issuerURL,
+			"sub": "system:serviceaccount:nais-system:m8e",
+			"aud": []string{"https://fasit-api.nais.io"},
+			"exp": now.Add(time.Hour).Unix(),
+			"iat": now.Unix(),
+		}
+	}
+
+	tests := []struct {
+		name       string
+		mutate     func(map[string]any)
+		wantStatus int
+		wantActor  string
+	}{
+		{name: "valid PSAT", wantActor: "system:serviceaccount:nais-system:m8e"},
+		{
+			name:       "wrong audience rejected",
+			mutate:     func(c map[string]any) { c["aud"] = []string{"nais"} },
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "unlisted subject rejected with 403",
+			mutate:     func(c map[string]any) { c["sub"] = "system:serviceaccount:default:other" },
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "expired token rejected",
+			mutate:     func(c map[string]any) { c["exp"] = now.Add(-time.Minute).Unix() },
+			wantStatus: http.StatusUnauthorized,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			claims := baseClaims()
+			if tc.mutate != nil {
+				tc.mutate(claims)
+			}
+			p, err := v.Verify(issuer.ctx, issuer.sign(t, issuer.key, claims))
+			if tc.wantStatus == 0 {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if p.Kind != PrincipalWorkload || p.Actor != tc.wantActor {
+					t.Errorf("principal = %+v, want kind=%s actor=%s", p, PrincipalWorkload, tc.wantActor)
+				}
+				return
+			}
+			var ae *tokenAuthError
+			if !errors.As(err, &ae) || ae.status != tc.wantStatus {
+				t.Errorf("err = %v, want status %d", err, tc.wantStatus)
+			}
+		})
+	}
+}

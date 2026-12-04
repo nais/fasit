@@ -4,15 +4,17 @@
 
 ingressHost: "fasit.nais.io"
 ingressClassName: "external-iap-haproxy"
-deployEndpoint:
-  ingressHost: "fasit-deploy.nais.io"
-  ingressClassName: "internal-haproxy"
 fasitdEndpoint:
   ingressHost: "fasitd.nais.io"
   ingressClassName: "external-haproxy"
 apiEndpoint:
   ingressHost: "fasit-api.nais.io"
   ingressClassName: "internal-haproxy"
+workloadAuth:
+  issuer: "https://container.googleapis.com/v1/projects/nais-io/locations/europe-north1/clusters/nais-io"
+  audience: "https://fasit-api.nais.io"
+  allowedSubjects:
+    - "system:serviceaccount:nais-system:m8e"
 slackChannelFeatureAlerts: "nais-alerts-info"
 slackToken:
 
