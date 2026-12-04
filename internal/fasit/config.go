@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/nais/fasit/internal/slack"
 	"github.com/sethvargo/go-envconfig"
 )
 
@@ -27,6 +28,9 @@ type Config struct {
 	WorkloadOIDCAllowedSubjects []string `env:"WORKLOAD_OIDC_ALLOWED_SUBJECTS"`
 	SlackAPIToken               string   `env:"SLACK_API_TOKEN"`
 	SlackChannelFeatureAlerts   string   `env:"SLACK_CHANNEL_FEATURE_ALERTS"`
+	SlackGitHubUsers            string   `env:"SLACK_GITHUB_USERS"`
+	SlackEmailUsers             string   `env:"SLACK_EMAIL_USERS"`
+	slackUsers                  slack.UserMappings
 
 	// LocalFakeNaisd replaces the Pub/Sub round-trip to naisd with an in-process
 	// fake. Local development only; never enable in production.
@@ -45,6 +49,10 @@ func newConfig(ctx context.Context, lookuper envconfig.Lookuper) (*Config, error
 	})
 	if err != nil {
 		return nil, fmt.Errorf("error processing configuration: %w", err)
+	}
+	cfg.slackUsers, err = slack.ParseUserMappings(cfg.SlackGitHubUsers, cfg.SlackEmailUsers)
+	if err != nil {
+		return nil, fmt.Errorf("error processing Slack user mappings: %w", err)
 	}
 	return cfg, nil
 }

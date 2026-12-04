@@ -64,6 +64,9 @@ spec:
                 name: {{ include "fasit.fullname" . }}
             - secretRef:
                 name: fasit-env-vars-from-terraform
+            - secretRef:
+                name: fasit-slack-users
+                optional: true
       volumes:
       - name: tmp
         emptyDir: {}

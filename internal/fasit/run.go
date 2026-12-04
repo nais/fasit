@@ -169,6 +169,7 @@ func Run(ctx context.Context) error {
 		slackClient,
 		cfg.SlackChannelFeatureAlerts,
 		meter,
+		cfg.slackUsers,
 	)
 	go receiver.Run(ctx)
 
