@@ -57,7 +57,19 @@ func (q *Queries) Create(ctx context.Context, arg CreateParams) error {
 }
 
 const latestDeployActor = `-- name: LatestDeployActor :one
-WITH config_keys AS (
+WITH feature_history AS (
+	SELECT
+		COALESCE(MAX(a.created_at) FILTER (WHERE a.created_at <= $2), '-infinity'::TIMESTAMPTZ) AS deleted_before_start,
+		COALESCE(MIN(a.created_at) FILTER (WHERE a.created_at > $2), 'infinity'::TIMESTAMPTZ) AS deleted_after_start
+	FROM
+		audits a
+	WHERE
+		a.feature = $1
+		AND a.object_type = 'feature'
+		AND a.action = 'deleted'
+		AND a.environment_id IS NULL
+),
+config_keys AS (
 	SELECT
 		v.key
 	FROM
@@ -65,7 +77,7 @@ WITH config_keys AS (
 		JOIN feature_data fd ON fd.name = fa.feature_name
 			AND fd.version = fa.version
 		JOIN environments e ON e.id = $4::UUID
-		CROSS JOIN LATERAL jsonb_each(fd."values") AS v(key,
+		CROSS JOIN LATERAL jsonb_each(COALESCE(NULLIF(fd."values", 'null'::JSONB), '{}'::JSONB)) AS v(key,
 			value)
 	WHERE
 		fa.id = $3::UUID
@@ -86,10 +98,15 @@ env_config_state AS (
 		AND a.environment_id = $4::UUID
 		AND a.action IN ('created', 'updated', 'deleted')
 		AND a.created_at <= $2
-	ORDER BY
-		a.object_id,
-		a.created_at DESC,
-		a.id DESC
+		AND a.created_at >(
+			SELECT
+				deleted_before_start
+			FROM
+				feature_history)
+		ORDER BY
+			a.object_id,
+			a.created_at DESC,
+			a.id DESC
 ),
 env_config_next_state AS (
 	SELECT DISTINCT ON (a.object_id)
@@ -103,10 +120,15 @@ env_config_next_state AS (
 		AND a.environment_id = $4::UUID
 		AND a.action IN ('created', 'updated', 'deleted')
 		AND a.created_at > $2
-	ORDER BY
-		a.object_id,
-		a.created_at,
-		a.id
+		AND a.created_at <(
+			SELECT
+				deleted_after_start
+			FROM
+				feature_history)
+		ORDER BY
+			a.object_id,
+			a.created_at,
+			a.id
 ),
 env_overrides AS (
 	SELECT
@@ -138,55 +160,65 @@ env_overrides AS (
 			c.feature = $1
 			AND c.environment_id = $4::UUID
 			AND c.created <= $2
-			AND NOT EXISTS (
+			AND c.created >(
 				SELECT
-					1
+					deleted_before_start
 				FROM
-					env_config_state s
-				WHERE
-					s.object_id = c.feature || '/' || c.key)
+					feature_history)
 				AND NOT EXISTS (
 					SELECT
 						1
 					FROM
-						env_config_next_state n
+						env_config_state s
 					WHERE
-						n.object_id = c.feature || '/' || c.key))
-			SELECT
-				a.actor
-			FROM
-				audits a
-			WHERE
-				a.feature = $1
-				AND a.created_at <= $2
-				AND ((a.object_type = 'assignment'
-						AND a.action = 'created'
-						AND a.metadata ->> 'assignmentId' = $3::UUID::TEXT)
-					OR (a.object_type = 'configuration'
-						AND a.object_id IN (
-							SELECT
-								$1::TEXT || '/' || key
-							FROM
-								config_keys)
-							AND (a.environment_id = $4::UUID
-								OR (a.environment_id IS NULL
-									AND NOT EXISTS (
-										SELECT
-											1
-										FROM
-											env_overrides s
-										WHERE
-											s.object_id = a.object_id)))
-								AND (a.action IN ('created', 'deleted')
-									OR (a.action = 'updated'
-										AND (a.metadata ->> 'valueChanged' = 'true'
-											OR (a.metadata ->> 'valueChanged' IS NULL
-												AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
-												AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
-					ORDER BY
-						a.created_at DESC,
-						a.id DESC
-					LIMIT 1
+						s.object_id = c.feature || '/' || c.key)
+					AND NOT EXISTS (
+						SELECT
+							1
+						FROM
+							env_config_next_state n
+						WHERE
+							n.object_id = c.feature || '/' || c.key))
+				SELECT
+					a.actor
+				FROM
+					audits a
+				WHERE
+					a.feature = $1
+					AND a.created_at <= $2
+					AND ((a.object_type = 'assignment'
+							AND a.action = 'created'
+							AND a.metadata ->> 'assignmentId' = $3::UUID::TEXT)
+						OR (a.object_type = 'configuration'
+							AND a.created_at >(
+								SELECT
+									deleted_before_start
+								FROM
+									feature_history)
+								AND a.object_id IN (
+									SELECT
+										$1::TEXT || '/' || key
+									FROM
+										config_keys)
+									AND (a.environment_id = $4::UUID
+										OR (a.environment_id IS NULL
+											AND NOT EXISTS (
+												SELECT
+													1
+												FROM
+													env_overrides s
+												WHERE
+													s.object_id = a.object_id)))
+										AND (a.action IN ('created', 'deleted')
+											OR (a.action = 'updated'
+												AND (a.metadata ->> 'valueChanged' = 'true'
+													OR (a.metadata ->> 'valueChanged' IS NULL
+														AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
+														AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
+							ORDER BY
+								a.created_at DESC,
+								a.id DESC
+							LIMIT 1
 `
 
 type LatestDeployActorParams struct {

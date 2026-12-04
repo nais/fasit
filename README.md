@@ -81,6 +81,9 @@ events do not change this selection.
 
 When an override lacks pre-start audit history, its first later config event can
 reconstruct whether it existed at deploy start. Later events do not select actors.
+Config history before the latest feature deletion at deploy start is excluded;
+later override reconstruction stops at the next feature deletion. Omitted feature
+values are treated as having no config keys, preserving the creator fallback.
 
 This is best-effort attribution from audit history, not proof that one particular
 change caused the failure. If no relevant config change is recorded, the assignment
