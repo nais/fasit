@@ -172,19 +172,18 @@ func (r *Receiver) handlerHelm(ctx context.Context, status message.Status) error
 
 func (r *Receiver) failedDeployUserID(ctx context.Context, deploy reconcilersql.LatestDeployByDIIDRow) string {
 	log := r.log.With("assignment_id", deploy.FeatureAssignmentID, "feature", deploy.FeatureName, "environment_id", deploy.EnvironmentID)
-	creators, err := audit.AssignmentCreators(ctx, []uuid.UUID{deploy.FeatureAssignmentID})
-	if err != nil {
-		log.With("err", err).Error("looking up assignment creator for failed deploy")
+	actor, err := audit.LatestDeployActor(ctx, deploy.FeatureName, deploy.FeatureAssignmentID, deploy.EnvironmentID, deploy.StartedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		log.Warn("no relevant change actor found for failed deploy")
 		return ""
 	}
-	actor, ok := creators[deploy.FeatureAssignmentID]
-	if !ok {
-		log.Warn("no assignment creator found for failed deploy")
+	if err != nil {
+		log.With("err", err).Error("looking up relevant change actor for failed deploy")
 		return ""
 	}
 	id := r.slackUsers.UserID(actor)
 	if id == "" {
-		log.Warn("no Slack user mapping for failed deploy assignment creator")
+		log.With("actor", actor).Warn("no Slack user mapping for failed deploy change actor")
 	}
 	return id
 }

@@ -56,6 +56,120 @@ func (q *Queries) Create(ctx context.Context, arg CreateParams) error {
 	return err
 }
 
+const latestDeployActor = `-- name: LatestDeployActor :one
+WITH config_keys AS (
+	SELECT
+		v.key
+	FROM
+		feature_assignments fa
+		JOIN feature_data fd ON fd.name = fa.feature_name
+			AND fd.version = fa.version
+		JOIN environments e ON e.id = $4::UUID
+		CROSS JOIN LATERAL jsonb_each(fd."values") AS v(key,
+			value)
+	WHERE
+		fa.id = $3::UUID
+		AND fa.feature_name = $1
+		AND v.value -> 'config' IS NOT NULL
+		AND v.value -> 'config' <> 'null'::JSONB
+		AND NOT (COALESCE(v.value -> 'ignoreKind', '[]'::JSONB) ? e.kind::TEXT)
+),
+env_config_state AS (
+	SELECT DISTINCT ON (a.object_id)
+		a.object_id,
+		a.action
+	FROM
+		audits a
+	WHERE
+		a.feature = $1
+		AND a.object_type = 'configuration'
+		AND a.environment_id = $4::UUID
+		AND a.action IN ('created', 'updated', 'deleted')
+		AND a.created_at <= $2
+	ORDER BY
+		a.object_id,
+		a.created_at DESC,
+		a.id DESC
+),
+env_overrides AS (
+	SELECT
+		object_id
+	FROM
+		env_config_state
+	WHERE
+		action <> 'deleted'
+	UNION
+	SELECT
+		c.feature || '/' || c.key AS object_id
+	FROM
+		configurations_environment c
+	WHERE
+		c.feature = $1
+		AND c.environment_id = $4::UUID
+		AND c.created <= $2
+		AND NOT EXISTS (
+			SELECT
+				1
+			FROM
+				env_config_state s
+			WHERE
+				s.object_id = c.feature || '/' || c.key))
+	SELECT
+		a.actor
+	FROM
+		audits a
+	WHERE
+		a.feature = $1
+		AND a.created_at <= $2
+		AND ((a.object_type = 'assignment'
+				AND a.action = 'created'
+				AND a.metadata ->> 'assignmentId' = $3::UUID::TEXT)
+			OR (a.object_type = 'configuration'
+				AND a.object_id IN (
+					SELECT
+						$1::TEXT || '/' || key
+					FROM
+						config_keys)
+					AND (a.environment_id = $4::UUID
+						OR (a.environment_id IS NULL
+							AND NOT EXISTS (
+								SELECT
+									1
+								FROM
+									env_overrides s
+								WHERE
+									s.object_id = a.object_id)))
+						AND (a.action IN ('created', 'deleted')
+							OR (a.action = 'updated'
+								AND (a.metadata ->> 'valueChanged' = 'true'
+									OR (a.metadata ->> 'valueChanged' IS NULL
+										AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
+										AND a.metadata ->> 'old' IS DISTINCT FROM a.metadata ->> 'new'))))))
+			ORDER BY
+				a.created_at DESC,
+				a.id DESC
+			LIMIT 1
+`
+
+type LatestDeployActorParams struct {
+	Feature       string
+	StartedAt     time.Time
+	AssignmentID  uuid.UUID
+	EnvironmentID uuid.UUID
+}
+
+func (q *Queries) LatestDeployActor(ctx context.Context, arg LatestDeployActorParams) (string, error) {
+	row := q.db.QueryRow(ctx, latestDeployActor,
+		arg.Feature,
+		arg.StartedAt,
+		arg.AssignmentID,
+		arg.EnvironmentID,
+	)
+	var actor string
+	err := row.Scan(&actor)
+	return actor, err
+}
+
 const latestDisableReason = `-- name: LatestDisableReason :one
 SELECT
 	description

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -383,7 +384,10 @@ type configAuditInfo struct {
 
 func configChangeMetadata(info configAuditInfo) map[string]string {
 	if info.secret {
-		return map[string]string{"secret": "true"}
+		return map[string]string{
+			"secret":       "true",
+			"valueChanged": strconv.FormatBool(!bytes.Equal(info.oldVal, info.newVal)),
+		}
 	}
 	m := map[string]string{}
 	if info.oldVal != nil {

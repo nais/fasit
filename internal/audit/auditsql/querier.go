@@ -8,6 +8,7 @@ import (
 
 type Querier interface {
 	Create(ctx context.Context, arg CreateParams) error
+	LatestDeployActor(ctx context.Context, arg LatestDeployActorParams) (string, error)
 	LatestDisableReason(ctx context.Context, arg LatestDisableReasonParams) (string, error)
 	ListAssignmentCreators(ctx context.Context, assignmentIds []string) ([]ListAssignmentCreatorsRow, error)
 	ListAssignmentsForFeature(ctx context.Context, arg ListAssignmentsForFeatureParams) ([]ListAssignmentsForFeatureRow, error)

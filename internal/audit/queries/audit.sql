@@ -175,3 +175,97 @@ ORDER BY
 	created_at DESC
 LIMIT 1;
 
+-- name: LatestDeployActor :one
+WITH config_keys AS (
+	SELECT
+		v.key
+	FROM
+		feature_assignments fa
+		JOIN feature_data fd ON fd.name = fa.feature_name
+			AND fd.version = fa.version
+		JOIN environments e ON e.id = sqlc.arg(environment_id)::UUID
+		CROSS JOIN LATERAL jsonb_each(fd."values") AS v(key,
+			value)
+	WHERE
+		fa.id = sqlc.arg(assignment_id)::UUID
+		AND fa.feature_name = sqlc.arg(feature)
+		AND v.value -> 'config' IS NOT NULL
+		AND v.value -> 'config' <> 'null'::JSONB
+		AND NOT (COALESCE(v.value -> 'ignoreKind', '[]'::JSONB) ? e.kind::TEXT)
+),
+env_config_state AS (
+	SELECT DISTINCT ON (a.object_id)
+		a.object_id,
+		a.action
+	FROM
+		audits a
+	WHERE
+		a.feature = sqlc.arg(feature)
+		AND a.object_type = 'configuration'
+		AND a.environment_id = sqlc.arg(environment_id)::UUID
+		AND a.action IN ('created', 'updated', 'deleted')
+		AND a.created_at <= sqlc.arg(started_at)
+	ORDER BY
+		a.object_id,
+		a.created_at DESC,
+		a.id DESC
+),
+env_overrides AS (
+	SELECT
+		object_id
+	FROM
+		env_config_state
+	WHERE
+		action <> 'deleted'
+	UNION
+	SELECT
+		c.feature || '/' || c.key AS object_id
+	FROM
+		configurations_environment c
+	WHERE
+		c.feature = sqlc.arg(feature)
+		AND c.environment_id = sqlc.arg(environment_id)::UUID
+		AND c.created <= sqlc.arg(started_at)
+		AND NOT EXISTS (
+			SELECT
+				1
+			FROM
+				env_config_state s
+			WHERE
+				s.object_id = c.feature || '/' || c.key))
+	SELECT
+		a.actor
+	FROM
+		audits a
+	WHERE
+		a.feature = sqlc.arg(feature)
+		AND a.created_at <= sqlc.arg(started_at)
+		AND ((a.object_type = 'assignment'
+				AND a.action = 'created'
+				AND a.metadata ->> 'assignmentId' = sqlc.arg(assignment_id)::UUID::TEXT)
+			OR (a.object_type = 'configuration'
+				AND a.object_id IN (
+					SELECT
+						sqlc.arg(feature)::TEXT || '/' || key
+					FROM
+						config_keys)
+					AND (a.environment_id = sqlc.arg(environment_id)::UUID
+						OR (a.environment_id IS NULL
+							AND NOT EXISTS (
+								SELECT
+									1
+								FROM
+									env_overrides s
+								WHERE
+									s.object_id = a.object_id)))
+						AND (a.action IN ('created', 'deleted')
+							OR (a.action = 'updated'
+								AND (a.metadata ->> 'valueChanged' = 'true'
+									OR (a.metadata ->> 'valueChanged' IS NULL
+										AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
+										AND a.metadata ->> 'old' IS DISTINCT FROM a.metadata ->> 'new'))))))
+			ORDER BY
+				a.created_at DESC,
+				a.id DESC
+			LIMIT 1;
+

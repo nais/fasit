@@ -198,19 +198,31 @@ VALUES (
 
 -- name: LatestDeployByDIID :one
 SELECT
-	environment_id,
-	feature_assignment_id,
-	feature_name,
-	feature_version,
-	hash,
-	created
+	d.environment_id,
+	d.feature_assignment_id,
+	d.feature_name,
+	d.feature_version,
+	d.hash,
+	d.created,
+	started.created AS started_at
 FROM
-	deploy_log
+	deploy_log d
+	JOIN LATERAL (
+		SELECT
+			created
+		FROM
+			deploy_log
+		WHERE
+			diid = d.diid
+		ORDER BY
+			created ASC,
+			id ASC
+		LIMIT 1) started ON TRUE
 WHERE
-	diid = @diid
+	d.diid = @diid
 ORDER BY
-	created DESC,
-	id DESC
+	d.created DESC,
+	d.id DESC
 LIMIT 1;
 
 -- name: DeleteReleaseStatusesInEnvironment :exec
