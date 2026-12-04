@@ -79,6 +79,9 @@ values shadowed by environment overrides do not count. Assignment and config
 description-only updates, environment/management values, and manual redeploy
 events do not change this selection.
 
+When an override lacks pre-start audit history, its first later config event can
+reconstruct whether it existed at deploy start. Later events do not select actors.
+
 This is best-effort attribution from audit history, not proof that one particular
 change caused the failure. If no relevant config change is recorded, the assignment
 creator is used. Older secret updates without value-change metadata cannot be

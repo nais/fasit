@@ -91,6 +91,23 @@ env_config_state AS (
 		a.created_at DESC,
 		a.id DESC
 ),
+env_config_next_state AS (
+	SELECT DISTINCT ON (a.object_id)
+		a.object_id,
+		a.action
+	FROM
+		audits a
+	WHERE
+		a.feature = $1
+		AND a.object_type = 'configuration'
+		AND a.environment_id = $4::UUID
+		AND a.action IN ('created', 'updated', 'deleted')
+		AND a.created_at > $2
+	ORDER BY
+		a.object_id,
+		a.created_at,
+		a.id
+),
 env_overrides AS (
 	SELECT
 		object_id
@@ -100,55 +117,76 @@ env_overrides AS (
 		action <> 'deleted'
 	UNION
 	SELECT
-		c.feature || '/' || c.key AS object_id
+		n.object_id
 	FROM
-		configurations_environment c
+		env_config_next_state n
 	WHERE
-		c.feature = $1
-		AND c.environment_id = $4::UUID
-		AND c.created <= $2
+		n.action IN ('updated', 'deleted')
 		AND NOT EXISTS (
 			SELECT
 				1
 			FROM
 				env_config_state s
 			WHERE
-				s.object_id = c.feature || '/' || c.key))
-	SELECT
-		a.actor
-	FROM
-		audits a
-	WHERE
-		a.feature = $1
-		AND a.created_at <= $2
-		AND ((a.object_type = 'assignment'
-				AND a.action = 'created'
-				AND a.metadata ->> 'assignmentId' = $3::UUID::TEXT)
-			OR (a.object_type = 'configuration'
-				AND a.object_id IN (
+				s.object_id = n.object_id)
+		UNION
+		SELECT
+			c.feature || '/' || c.key AS object_id
+		FROM
+			configurations_environment c
+		WHERE
+			c.feature = $1
+			AND c.environment_id = $4::UUID
+			AND c.created <= $2
+			AND NOT EXISTS (
+				SELECT
+					1
+				FROM
+					env_config_state s
+				WHERE
+					s.object_id = c.feature || '/' || c.key)
+				AND NOT EXISTS (
 					SELECT
-						$1::TEXT || '/' || key
+						1
 					FROM
-						config_keys)
-					AND (a.environment_id = $4::UUID
-						OR (a.environment_id IS NULL
-							AND NOT EXISTS (
-								SELECT
-									1
-								FROM
-									env_overrides s
-								WHERE
-									s.object_id = a.object_id)))
-						AND (a.action IN ('created', 'deleted')
-							OR (a.action = 'updated'
-								AND (a.metadata ->> 'valueChanged' = 'true'
-									OR (a.metadata ->> 'valueChanged' IS NULL
-										AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
-										AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
-			ORDER BY
-				a.created_at DESC,
-				a.id DESC
-			LIMIT 1
+						env_config_next_state n
+					WHERE
+						n.object_id = c.feature || '/' || c.key))
+			SELECT
+				a.actor
+			FROM
+				audits a
+			WHERE
+				a.feature = $1
+				AND a.created_at <= $2
+				AND ((a.object_type = 'assignment'
+						AND a.action = 'created'
+						AND a.metadata ->> 'assignmentId' = $3::UUID::TEXT)
+					OR (a.object_type = 'configuration'
+						AND a.object_id IN (
+							SELECT
+								$1::TEXT || '/' || key
+							FROM
+								config_keys)
+							AND (a.environment_id = $4::UUID
+								OR (a.environment_id IS NULL
+									AND NOT EXISTS (
+										SELECT
+											1
+										FROM
+											env_overrides s
+										WHERE
+											s.object_id = a.object_id)))
+								AND (a.action IN ('created', 'deleted')
+									OR (a.action = 'updated'
+										AND (a.metadata ->> 'valueChanged' = 'true'
+											OR (a.metadata ->> 'valueChanged' IS NULL
+												AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
+												AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
+					ORDER BY
+						a.created_at DESC,
+						a.id DESC
+					LIMIT 1
 `
 
 type LatestDeployActorParams struct {

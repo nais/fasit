@@ -125,7 +125,11 @@ func TestReceiverConfigChangeMentions(t *testing.T) {
 			}
 
 			ignoredAt := start.Add(-time.Second)
-			addAudit("later@nais.io", "updated", "configuration", "app/memory", "app", &envID, changedValues, start.Add(time.Minute))
+			laterAction := "updated"
+			if tc.scope == "global" && !tc.shadowed && !tc.legacyOverride {
+				laterAction = "created"
+			}
+			addAudit("later@nais.io", laterAction, "configuration", "app/memory", "app", &envID, changedValues, start.Add(time.Minute))
 			addAudit("later@nais.io", "updated", "configuration", "app/memory", "app", &otherEnvID, changedValues, ignoredAt)
 			addAudit("later@nais.io", "updated", "configuration", "other/memory", "other", &envID, changedValues, ignoredAt)
 			addAudit("later@nais.io", "updated", "configuration", "app/not-declared", "app", &envID, changedValues, ignoredAt)

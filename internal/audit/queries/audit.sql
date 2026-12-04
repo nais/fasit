@@ -210,6 +210,23 @@ env_config_state AS (
 		a.created_at DESC,
 		a.id DESC
 ),
+env_config_next_state AS (
+	SELECT DISTINCT ON (a.object_id)
+		a.object_id,
+		a.action
+	FROM
+		audits a
+	WHERE
+		a.feature = sqlc.arg(feature)
+		AND a.object_type = 'configuration'
+		AND a.environment_id = sqlc.arg(environment_id)::UUID
+		AND a.action IN ('created', 'updated', 'deleted')
+		AND a.created_at > sqlc.arg(started_at)
+	ORDER BY
+		a.object_id,
+		a.created_at,
+		a.id
+),
 env_overrides AS (
 	SELECT
 		object_id
@@ -219,53 +236,74 @@ env_overrides AS (
 		action <> 'deleted'
 	UNION
 	SELECT
-		c.feature || '/' || c.key AS object_id
+		n.object_id
 	FROM
-		configurations_environment c
+		env_config_next_state n
 	WHERE
-		c.feature = sqlc.arg(feature)
-		AND c.environment_id = sqlc.arg(environment_id)::UUID
-		AND c.created <= sqlc.arg(started_at)
+		n.action IN ('updated', 'deleted')
 		AND NOT EXISTS (
 			SELECT
 				1
 			FROM
 				env_config_state s
 			WHERE
-				s.object_id = c.feature || '/' || c.key))
-	SELECT
-		a.actor
-	FROM
-		audits a
-	WHERE
-		a.feature = sqlc.arg(feature)
-		AND a.created_at <= sqlc.arg(started_at)
-		AND ((a.object_type = 'assignment'
-				AND a.action = 'created'
-				AND a.metadata ->> 'assignmentId' = sqlc.arg(assignment_id)::UUID::TEXT)
-			OR (a.object_type = 'configuration'
-				AND a.object_id IN (
+				s.object_id = n.object_id)
+		UNION
+		SELECT
+			c.feature || '/' || c.key AS object_id
+		FROM
+			configurations_environment c
+		WHERE
+			c.feature = sqlc.arg(feature)
+			AND c.environment_id = sqlc.arg(environment_id)::UUID
+			AND c.created <= sqlc.arg(started_at)
+			AND NOT EXISTS (
+				SELECT
+					1
+				FROM
+					env_config_state s
+				WHERE
+					s.object_id = c.feature || '/' || c.key)
+				AND NOT EXISTS (
 					SELECT
-						sqlc.arg(feature)::TEXT || '/' || key
+						1
 					FROM
-						config_keys)
-					AND (a.environment_id = sqlc.arg(environment_id)::UUID
-						OR (a.environment_id IS NULL
-							AND NOT EXISTS (
-								SELECT
-									1
-								FROM
-									env_overrides s
-								WHERE
-									s.object_id = a.object_id)))
-						AND (a.action IN ('created', 'deleted')
-							OR (a.action = 'updated'
-								AND (a.metadata ->> 'valueChanged' = 'true'
-									OR (a.metadata ->> 'valueChanged' IS NULL
-										AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
-										AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
-			ORDER BY
-				a.created_at DESC,
-				a.id DESC
-			LIMIT 1;
+						env_config_next_state n
+					WHERE
+						n.object_id = c.feature || '/' || c.key))
+			SELECT
+				a.actor
+			FROM
+				audits a
+			WHERE
+				a.feature = sqlc.arg(feature)
+				AND a.created_at <= sqlc.arg(started_at)
+				AND ((a.object_type = 'assignment'
+						AND a.action = 'created'
+						AND a.metadata ->> 'assignmentId' = sqlc.arg(assignment_id)::UUID::TEXT)
+					OR (a.object_type = 'configuration'
+						AND a.object_id IN (
+							SELECT
+								sqlc.arg(feature)::TEXT || '/' || key
+							FROM
+								config_keys)
+							AND (a.environment_id = sqlc.arg(environment_id)::UUID
+								OR (a.environment_id IS NULL
+									AND NOT EXISTS (
+										SELECT
+											1
+										FROM
+											env_overrides s
+										WHERE
+											s.object_id = a.object_id)))
+								AND (a.action IN ('created', 'deleted')
+									OR (a.action = 'updated'
+										AND (a.metadata ->> 'valueChanged' = 'true'
+											OR (a.metadata ->> 'valueChanged' IS NULL
+												AND COALESCE(a.metadata ->> 'secret', 'false') <> 'true'
+												AND (a.metadata ->> 'old')::JSONB IS DISTINCT FROM (a.metadata ->> 'new')::JSONB))))))
+					ORDER BY
+						a.created_at DESC,
+						a.id DESC
+					LIMIT 1;
 
