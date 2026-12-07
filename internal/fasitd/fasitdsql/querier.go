@@ -12,11 +12,17 @@ type Querier interface {
 	AppendCommandStatus(ctx context.Context, arg AppendCommandStatusParams) error
 	AppendHelmLogs(ctx context.Context, arg []AppendHelmLogsParams) *AppendHelmLogsBatchResults
 	CreateCommand(ctx context.Context, arg CreateCommandParams) error
+	DeleteReleaseImagesInEnvironment(ctx context.Context, environmentID uuid.UUID) error
 	DeleteReleaseStatusesInEnvironment(ctx context.Context, environmentID uuid.UUID) error
 	GetCommandByDIID(ctx context.Context, diid uuid.UUID) (GetCommandByDIIDRow, error)
+	GetImageReport(ctx context.Context, arg GetImageReportParams) (GetImageReportRow, error)
+	InsertReleaseImages(ctx context.Context, arg []InsertReleaseImagesParams) *InsertReleaseImagesBatchResults
 	ListCommandOutcomeCounts(ctx context.Context, arg ListCommandOutcomeCountsParams) ([]ListCommandOutcomeCountsRow, error)
+	ListFeatureImages(ctx context.Context, environmentID uuid.UUID) ([]ListFeatureImagesRow, error)
+	ListImageReports(ctx context.Context, tenant *string) ([]ListImageReportsRow, error)
 	ListReleaseComparison(ctx context.Context, environmentID *uuid.UUID) ([]ListReleaseComparisonRow, error)
 	ListReleaseInventoryReports(ctx context.Context, environmentID *uuid.UUID) ([]ListReleaseInventoryReportsRow, error)
+	SetImageReport(ctx context.Context, arg SetImageReportParams) error
 	SetReleaseStatus(ctx context.Context, arg SetReleaseStatusParams) error
 }
 

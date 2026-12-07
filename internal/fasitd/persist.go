@@ -87,8 +87,55 @@ func (s *Server) setReleases(ctx context.Context, envID uuid.UUID, inv *protogen
 			return fmt.Errorf("set release status: %w", err)
 		}
 	}
+	if inv.GetImagesReported() {
+		if err := setReleaseImages(ctx, q, envID, inv); err != nil {
+			return err
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit release tx: %w", err)
+	}
+	return nil
+}
+
+// Reports without images leave the stored ones alone, so an agent that cannot
+// collect them does not empty the inventory.
+func setReleaseImages(ctx context.Context, q *fasitdsql.Queries, envID uuid.UUID, inv *protogen.ReleaseInventory) error {
+	if err := q.DeleteReleaseImagesInEnvironment(ctx, envID); err != nil {
+		return fmt.Errorf("delete release images: %w", err)
+	}
+	var params []fasitdsql.InsertReleaseImagesParams
+	for _, r := range inv.GetReleases() {
+		for _, w := range r.GetWorkloads() {
+			for _, c := range w.GetContainers() {
+				params = append(params, fasitdsql.InsertReleaseImagesParams{
+					EnvironmentID:     envID,
+					Feature:           r.GetName(),
+					WorkloadKind:      w.GetKind(),
+					WorkloadNamespace: w.GetNamespace(),
+					WorkloadName:      w.GetName(),
+					Container:         c.GetContainer(),
+					Init:              c.GetInit(),
+					Reference:         c.GetReference(),
+					Digest:            c.GetDigest(),
+				})
+			}
+		}
+	}
+	var batchErr error
+	q.InsertReleaseImages(ctx, params).Exec(func(_ int, err error) {
+		if err != nil {
+			batchErr = multierror.Append(batchErr, err)
+		}
+	})
+	if batchErr != nil {
+		return fmt.Errorf("insert release images: %w", batchErr)
+	}
+	if err := q.SetImageReport(ctx, fasitdsql.SetImageReportParams{
+		EnvironmentID: envID,
+		ReportedAt:    time.Unix(inv.GetCreatedUnix(), 0),
+	}); err != nil {
+		return fmt.Errorf("set image report: %w", err)
 	}
 	return nil
 }

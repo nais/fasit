@@ -14,6 +14,14 @@ service Fasit {
   rpc UpdateEnvironment(UpdateEnvironmentRequest) returns (UpdateEnvironmentResponse) {}
 }
 
+// PlatformInventory serves the container images in each environment's release
+// manifests. Tags are not resolved to digests.
+service PlatformInventory {
+  rpc ListImageReports(ListImageReportsRequest) returns (ListImageReportsResponse) {}
+  // Not paginated: an environment has a few hundred images at most.
+  rpc ListFeatureImages(ListFeatureImagesRequest) returns (ListFeatureImagesResponse) {}
+}
+
 message Tenant {
   string id = 1;
   string name = 2;
@@ -145,4 +153,43 @@ message UpdateEnvironmentRequest {
 
 message UpdateEnvironmentResponse {
   Environment environment = 1;
+}
+
+message ListImageReportsRequest {
+  // Empty lists all tenants.
+  string tenant = 1;
+}
+
+message ImageReport {
+  string tenant = 1;
+  string environment = 2;
+  optional int64 reported_at_unix = 3;
+}
+
+message ListImageReportsResponse {
+  repeated ImageReport reports = 1;
+}
+
+message ListFeatureImagesRequest {
+  string tenant = 1;
+  string environment = 2;
+}
+
+message FeatureImage {
+  string feature = 1;
+  string feature_version = 2;
+  string workload_kind = 3;
+  string workload_namespace = 4;
+  string workload_name = 5;
+  string container = 6;
+  bool init = 7;
+  string reference = 8;
+  // Empty unless the reference pins a digest.
+  string digest = 9;
+}
+
+message ListFeatureImagesResponse {
+  repeated FeatureImage images = 1;
+  // Unset when the environment has never reported images.
+  optional int64 reported_at_unix = 2;
 }

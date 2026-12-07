@@ -82,6 +82,16 @@ func (q *Queries) CreateCommand(ctx context.Context, arg CreateCommandParams) er
 	return err
 }
 
+const deleteReleaseImagesInEnvironment = `-- name: DeleteReleaseImagesInEnvironment :exec
+DELETE FROM fasitd_release_images
+WHERE environment_id = $1
+`
+
+func (q *Queries) DeleteReleaseImagesInEnvironment(ctx context.Context, environmentID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteReleaseImagesInEnvironment, environmentID)
+	return err
+}
+
 const deleteReleaseStatusesInEnvironment = `-- name: DeleteReleaseStatusesInEnvironment :exec
 DELETE FROM fasitd_release_statuses
 WHERE environment_id = $1
@@ -138,6 +148,38 @@ func (q *Queries) GetCommandByDIID(ctx context.Context, diid uuid.UUID) (GetComm
 	return i, err
 }
 
+const getImageReport = `-- name: GetImageReport :one
+SELECT
+	e.id AS environment_id,
+(r.reported_at IS NOT NULL)::BOOLEAN AS reported,
+	COALESCE(r.reported_at, 'epoch')::TIMESTAMPTZ AS reported_at
+FROM
+	environments e
+	JOIN tenants t ON t.id = e.tenant_id
+	LEFT JOIN fasitd_image_reports r ON r.environment_id = e.id
+WHERE
+	t.name = $1
+	AND e.name = $2
+`
+
+type GetImageReportParams struct {
+	Tenant      string
+	Environment string
+}
+
+type GetImageReportRow struct {
+	EnvironmentID uuid.UUID
+	Reported      bool
+	ReportedAt    time.Time
+}
+
+func (q *Queries) GetImageReport(ctx context.Context, arg GetImageReportParams) (GetImageReportRow, error) {
+	row := q.db.QueryRow(ctx, getImageReport, arg.Tenant, arg.Environment)
+	var i GetImageReportRow
+	err := row.Scan(&i.EnvironmentID, &i.Reported, &i.ReportedAt)
+	return i, err
+}
+
 const listCommandOutcomeCounts = `-- name: ListCommandOutcomeCounts :many
 SELECT
 	c.environment_id,
@@ -189,6 +231,123 @@ func (q *Queries) ListCommandOutcomeCounts(ctx context.Context, arg ListCommandO
 	for rows.Next() {
 		var i ListCommandOutcomeCountsRow
 		if err := rows.Scan(&i.EnvironmentID, &i.Status, &i.Count); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFeatureImages = `-- name: ListFeatureImages :many
+SELECT
+	i.feature,
+	COALESCE(s.version, '')::TEXT AS feature_version,
+	i.workload_kind,
+	i.workload_namespace,
+	i.workload_name,
+	i.container,
+	i.init,
+	i.reference,
+	i.digest
+FROM
+	fasitd_release_images i
+	LEFT JOIN fasitd_release_statuses s ON s.environment_id = i.environment_id
+		AND s.feature = i.feature
+WHERE
+	i.environment_id = $1
+ORDER BY
+	i.feature,
+	i.workload_kind,
+	i.workload_namespace,
+	i.workload_name,
+	i.container
+`
+
+type ListFeatureImagesRow struct {
+	Feature           string
+	FeatureVersion    string
+	WorkloadKind      string
+	WorkloadNamespace string
+	WorkloadName      string
+	Container         string
+	Init              bool
+	Reference         string
+	Digest            string
+}
+
+func (q *Queries) ListFeatureImages(ctx context.Context, environmentID uuid.UUID) ([]ListFeatureImagesRow, error) {
+	rows, err := q.db.Query(ctx, listFeatureImages, environmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFeatureImagesRow{}
+	for rows.Next() {
+		var i ListFeatureImagesRow
+		if err := rows.Scan(
+			&i.Feature,
+			&i.FeatureVersion,
+			&i.WorkloadKind,
+			&i.WorkloadNamespace,
+			&i.WorkloadName,
+			&i.Container,
+			&i.Init,
+			&i.Reference,
+			&i.Digest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listImageReports = `-- name: ListImageReports :many
+SELECT
+	t.name AS tenant,
+	e.name AS environment,
+(r.reported_at IS NOT NULL)::BOOLEAN AS reported,
+	COALESCE(r.reported_at, 'epoch')::TIMESTAMPTZ AS reported_at
+FROM
+	environments e
+	JOIN tenants t ON t.id = e.tenant_id
+	LEFT JOIN fasitd_image_reports r ON r.environment_id = e.id
+WHERE
+	$1::TEXT IS NULL
+	OR t.name = $1
+ORDER BY
+	t.name,
+	e.name
+`
+
+type ListImageReportsRow struct {
+	Tenant      string
+	Environment string
+	Reported    bool
+	ReportedAt  time.Time
+}
+
+func (q *Queries) ListImageReports(ctx context.Context, tenant *string) ([]ListImageReportsRow, error) {
+	rows, err := q.db.Query(ctx, listImageReports, tenant)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListImageReportsRow{}
+	for rows.Next() {
+		var i ListImageReportsRow
+		if err := rows.Scan(
+			&i.Tenant,
+			&i.Environment,
+			&i.Reported,
+			&i.ReportedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -294,6 +453,29 @@ func (q *Queries) ListReleaseInventoryReports(ctx context.Context, environmentID
 		return nil, err
 	}
 	return items, nil
+}
+
+const setImageReport = `-- name: SetImageReport :exec
+INSERT INTO fasitd_image_reports(
+	environment_id,
+	reported_at)
+VALUES (
+	$1,
+	$2)
+ON CONFLICT (
+	environment_id)
+	DO UPDATE SET
+		reported_at = EXCLUDED.reported_at
+`
+
+type SetImageReportParams struct {
+	EnvironmentID uuid.UUID
+	ReportedAt    time.Time
+}
+
+func (q *Queries) SetImageReport(ctx context.Context, arg SetImageReportParams) error {
+	_, err := q.db.Exec(ctx, setImageReport, arg.EnvironmentID, arg.ReportedAt)
+	return err
 }
 
 const setReleaseStatus = `-- name: SetReleaseStatus :exec

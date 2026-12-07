@@ -10,6 +10,7 @@ import (
 
 	"github.com/nais/fasit/internal/fasitd/commandstatus"
 	"github.com/nais/fasit/internal/fasitd/protogen"
+	"github.com/nais/fasit/internal/fasitd/releaseimages"
 	"google.golang.org/grpc/metadata"
 	"helm.sh/helm/v3/pkg/release"
 )
@@ -368,6 +369,12 @@ func (a *Agent) reportReleasesLoop(ctx context.Context, send func(*protogen.Agen
 			return
 		}
 		inv := &protogen.ReleaseInventory{CreatedUnix: time.Now().Unix()}
+		images, err := releaseimages.Collect(releases)
+		if err != nil {
+			a.log.With("err", err).Error("collect release images")
+		} else {
+			inv.ImagesReported = true
+		}
 		for _, r := range releases {
 			inv.Releases = append(inv.Releases, &protogen.Release{
 				Name:             r.Name,
@@ -375,6 +382,7 @@ func (a *Agent) reportReleasesLoop(ctx context.Context, send func(*protogen.Agen
 				Status:           r.Info.Status.String(),
 				Revision:         int32(r.Version), // #nosec G115
 				LastDeployedUnix: r.Info.LastDeployed.Unix(),
+				Workloads:        releaseWorkloads(images[r.Name]),
 			})
 		}
 		if err := send(&protogen.AgentMessage{
@@ -393,6 +401,23 @@ func (a *Agent) reportReleasesLoop(ctx context.Context, send func(*protogen.Agen
 			report()
 		}
 	}
+}
+
+func releaseWorkloads(workloads []releaseimages.Workload) []*protogen.ReleaseWorkload {
+	out := make([]*protogen.ReleaseWorkload, 0, len(workloads))
+	for _, w := range workloads {
+		pw := &protogen.ReleaseWorkload{Kind: w.Kind, Namespace: w.Namespace, Name: w.Name}
+		for _, c := range w.Containers {
+			pw.Containers = append(pw.Containers, &protogen.ContainerImage{
+				Container: c.Name,
+				Init:      c.Init,
+				Reference: c.Reference,
+				Digest:    c.Digest,
+			})
+		}
+		out = append(out, pw)
+	}
+	return out
 }
 
 func ack(diid string) *protogen.AgentMessage {

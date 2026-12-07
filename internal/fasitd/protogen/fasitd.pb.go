@@ -743,8 +743,10 @@ type Release struct {
 	Status           string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
 	Revision         int32                  `protobuf:"varint,4,opt,name=revision,proto3" json:"revision,omitempty"`
 	LastDeployedUnix int64                  `protobuf:"varint,5,opt,name=last_deployed_unix,json=lastDeployedUnix,proto3" json:"last_deployed_unix,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Only meaningful when ReleaseInventory.images_reported is set.
+	Workloads     []*ReleaseWorkload `protobuf:"bytes,6,rep,name=workloads,proto3" json:"workloads,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Release) Reset() {
@@ -812,12 +814,22 @@ func (x *Release) GetLastDeployedUnix() int64 {
 	return 0
 }
 
+func (x *Release) GetWorkloads() []*ReleaseWorkload {
+	if x != nil {
+		return x.Workloads
+	}
+	return nil
+}
+
 type ReleaseInventory struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CreatedUnix   int64                  `protobuf:"varint,1,opt,name=created_unix,json=createdUnix,proto3" json:"created_unix,omitempty"`
-	Releases      []*Release             `protobuf:"bytes,2,rep,name=releases,proto3" json:"releases,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	CreatedUnix int64                  `protobuf:"varint,1,opt,name=created_unix,json=createdUnix,proto3" json:"created_unix,omitempty"`
+	Releases    []*Release             `protobuf:"bytes,2,rep,name=releases,proto3" json:"releases,omitempty"`
+	// Unset by older agents or when collection failed; Fasit then keeps the
+	// images it stored before.
+	ImagesReported bool `protobuf:"varint,3,opt,name=images_reported,json=imagesReported,proto3" json:"images_reported,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReleaseInventory) Reset() {
@@ -862,6 +874,150 @@ func (x *ReleaseInventory) GetReleases() []*Release {
 		return x.Releases
 	}
 	return nil
+}
+
+func (x *ReleaseInventory) GetImagesReported() bool {
+	if x != nil {
+		return x.ImagesReported
+	}
+	return false
+}
+
+type ReleaseWorkload struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Containers    []*ContainerImage      `protobuf:"bytes,4,rep,name=containers,proto3" json:"containers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReleaseWorkload) Reset() {
+	*x = ReleaseWorkload{}
+	mi := &file_fasitd_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReleaseWorkload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReleaseWorkload) ProtoMessage() {}
+
+func (x *ReleaseWorkload) ProtoReflect() protoreflect.Message {
+	mi := &file_fasitd_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReleaseWorkload.ProtoReflect.Descriptor instead.
+func (*ReleaseWorkload) Descriptor() ([]byte, []int) {
+	return file_fasitd_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ReleaseWorkload) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ReleaseWorkload) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *ReleaseWorkload) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ReleaseWorkload) GetContainers() []*ContainerImage {
+	if x != nil {
+		return x.Containers
+	}
+	return nil
+}
+
+type ContainerImage struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Container string                 `protobuf:"bytes,1,opt,name=container,proto3" json:"container,omitempty"`
+	Init      bool                   `protobuf:"varint,2,opt,name=init,proto3" json:"init,omitempty"`
+	Reference string                 `protobuf:"bytes,3,opt,name=reference,proto3" json:"reference,omitempty"`
+	// Empty unless the reference pins a digest.
+	Digest        string `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ContainerImage) Reset() {
+	*x = ContainerImage{}
+	mi := &file_fasitd_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContainerImage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContainerImage) ProtoMessage() {}
+
+func (x *ContainerImage) ProtoReflect() protoreflect.Message {
+	mi := &file_fasitd_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContainerImage.ProtoReflect.Descriptor instead.
+func (*ContainerImage) Descriptor() ([]byte, []int) {
+	return file_fasitd_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ContainerImage) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
+func (x *ContainerImage) GetInit() bool {
+	if x != nil {
+		return x.Init
+	}
+	return false
+}
+
+func (x *ContainerImage) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *ContainerImage) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
 }
 
 var File_fasitd_proto protoreflect.FileDescriptor
@@ -917,16 +1073,30 @@ const file_fasitd_proto_rawDesc = "" +
 	"\x04kind\x18\x03 \x01(\tR\x04kind\">\n" +
 	"\bLogBatch\x12\x12\n" +
 	"\x04diid\x18\x01 \x01(\tR\x04diid\x12\x1e\n" +
-	"\x05lines\x18\x02 \x03(\v2\b.LogLineR\x05lines\"\x99\x01\n" +
+	"\x05lines\x18\x02 \x03(\v2\b.LogLineR\x05lines\"\xc9\x01\n" +
 	"\aRelease\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12\x1a\n" +
 	"\brevision\x18\x04 \x01(\x05R\brevision\x12,\n" +
-	"\x12last_deployed_unix\x18\x05 \x01(\x03R\x10lastDeployedUnix\"[\n" +
+	"\x12last_deployed_unix\x18\x05 \x01(\x03R\x10lastDeployedUnix\x12.\n" +
+	"\tworkloads\x18\x06 \x03(\v2\x10.ReleaseWorkloadR\tworkloads\"\x84\x01\n" +
 	"\x10ReleaseInventory\x12!\n" +
 	"\fcreated_unix\x18\x01 \x01(\x03R\vcreatedUnix\x12$\n" +
-	"\breleases\x18\x02 \x03(\v2\b.ReleaseR\breleases28\n" +
+	"\breleases\x18\x02 \x03(\v2\b.ReleaseR\breleases\x12'\n" +
+	"\x0fimages_reported\x18\x03 \x01(\bR\x0eimagesReported\"\x88\x01\n" +
+	"\x0fReleaseWorkload\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
+	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12/\n" +
+	"\n" +
+	"containers\x18\x04 \x03(\v2\x0f.ContainerImageR\n" +
+	"containers\"x\n" +
+	"\x0eContainerImage\x12\x1c\n" +
+	"\tcontainer\x18\x01 \x01(\tR\tcontainer\x12\x12\n" +
+	"\x04init\x18\x02 \x01(\bR\x04init\x12\x1c\n" +
+	"\treference\x18\x03 \x01(\tR\treference\x12\x16\n" +
+	"\x06digest\x18\x04 \x01(\tR\x06digest28\n" +
 	"\x06Fasitd\x12.\n" +
 	"\aConnect\x12\r.AgentMessage\x1a\x0e.ServerMessage\"\x00(\x010\x01B#Z!internal/fasitd/protogen;protogenb\x06proto3"
 
@@ -942,7 +1112,7 @@ func file_fasitd_proto_rawDescGZIP() []byte {
 	return file_fasitd_proto_rawDescData
 }
 
-var file_fasitd_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_fasitd_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_fasitd_proto_goTypes = []any{
 	(*AgentMessage)(nil),     // 0: AgentMessage
 	(*ServerMessage)(nil),    // 1: ServerMessage
@@ -956,6 +1126,8 @@ var file_fasitd_proto_goTypes = []any{
 	(*LogBatch)(nil),         // 9: LogBatch
 	(*Release)(nil),          // 10: Release
 	(*ReleaseInventory)(nil), // 11: ReleaseInventory
+	(*ReleaseWorkload)(nil),  // 12: ReleaseWorkload
+	(*ContainerImage)(nil),   // 13: ContainerImage
 }
 var file_fasitd_proto_depIdxs = []int32{
 	4,  // 0: AgentMessage.register:type_name -> Register
@@ -967,14 +1139,16 @@ var file_fasitd_proto_depIdxs = []int32{
 	3,  // 6: AgentMessage.draining:type_name -> Draining
 	5,  // 7: ServerMessage.command:type_name -> Command
 	8,  // 8: LogBatch.lines:type_name -> LogLine
-	10, // 9: ReleaseInventory.releases:type_name -> Release
-	0,  // 10: Fasitd.Connect:input_type -> AgentMessage
-	1,  // 11: Fasitd.Connect:output_type -> ServerMessage
-	11, // [11:12] is the sub-list for method output_type
-	10, // [10:11] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	12, // 9: Release.workloads:type_name -> ReleaseWorkload
+	10, // 10: ReleaseInventory.releases:type_name -> Release
+	13, // 11: ReleaseWorkload.containers:type_name -> ContainerImage
+	0,  // 12: Fasitd.Connect:input_type -> AgentMessage
+	1,  // 13: Fasitd.Connect:output_type -> ServerMessage
+	13, // [13:14] is the sub-list for method output_type
+	12, // [12:13] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_fasitd_proto_init() }
@@ -1000,7 +1174,7 @@ func file_fasitd_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fasitd_proto_rawDesc), len(file_fasitd_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
