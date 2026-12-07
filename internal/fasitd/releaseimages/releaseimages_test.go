@@ -117,60 +117,6 @@ spec:
 	}
 }
 
-func TestParseManifestPodsAndReplicaControllers(t *testing.T) {
-	const docs = `apiVersion: v1
-kind: Pod
-metadata:
-  name: once
-spec:
-  containers:
-    - name: once
-      image: registry.example/once:1
----
-apiVersion: apps/v1
-kind: ReplicaSet
-metadata:
-  name: rs
-spec:
-  selector:
-    matchLabels:
-      app: rs
-  template:
-    spec:
-      containers:
-        - name: rs
-          image: registry.example/rs:1
----
-apiVersion: v1
-kind: ReplicationController
-metadata:
-  name: rc
-spec:
-  template:
-    spec:
-      containers:
-        - name: rc
-          image: registry.example/rc:1
----
-apiVersion: v1
-kind: ReplicationController
-metadata:
-  name: no-template
-`
-	got, err := ParseManifest(docs, "ns")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []Workload{
-		{Kind: "Pod", Namespace: "ns", Name: "once", Containers: []Container{{Name: "once", Reference: "registry.example/once:1"}}},
-		{Kind: "ReplicaSet", Namespace: "ns", Name: "rs", Containers: []Container{{Name: "rs", Reference: "registry.example/rs:1"}}},
-		{Kind: "ReplicationController", Namespace: "ns", Name: "rc", Containers: []Container{{Name: "rc", Reference: "registry.example/rc:1"}}},
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("ParseManifest() mismatch (-want +got):\n%s", diff)
-	}
-}
-
 func TestParseManifestRejectsInvalidYAML(t *testing.T) {
 	if _, err := ParseManifest("kind: Deployment\nspec: [", "ns"); err == nil {
 		t.Fatal("expected error")

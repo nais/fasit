@@ -93,21 +93,6 @@ func workload(doc []byte) (Workload, bool, error) {
 		spec corev1.PodSpec
 	)
 	switch gv.Group + "/" + typ.Kind {
-	case "/Pod":
-		var o corev1.Pod
-		err = yaml.Unmarshal(doc, &o)
-		meta, spec = o.ObjectMeta, o.Spec
-	case "/ReplicationController":
-		var o corev1.ReplicationController
-		err = yaml.Unmarshal(doc, &o)
-		meta = o.ObjectMeta
-		if o.Spec.Template != nil {
-			spec = o.Spec.Template.Spec
-		}
-	case "apps/ReplicaSet":
-		var o appsv1.ReplicaSet
-		err = yaml.Unmarshal(doc, &o)
-		meta, spec = o.ObjectMeta, o.Spec.Template.Spec
 	case "apps/Deployment":
 		var o appsv1.Deployment
 		err = yaml.Unmarshal(doc, &o)
