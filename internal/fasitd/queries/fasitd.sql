@@ -156,6 +156,7 @@ WHERE environment_id = @environment_id;
 INSERT INTO fasitd_release_images(
 	environment_id,
 	feature,
+	feature_version,
 	workload_kind,
 	workload_namespace,
 	workload_name,
@@ -166,6 +167,7 @@ INSERT INTO fasitd_release_images(
 VALUES (
 	@environment_id,
 	@feature,
+	@feature_version,
 	@workload_kind,
 	@workload_namespace,
 	@workload_name,
@@ -221,7 +223,7 @@ WHERE
 -- name: ListFeatureImages :many
 SELECT
 	i.feature,
-	COALESCE(s.version, '')::TEXT AS feature_version,
+	i.feature_version,
 	i.workload_kind,
 	i.workload_namespace,
 	i.workload_name,
@@ -231,8 +233,6 @@ SELECT
 	i.digest
 FROM
 	fasitd_release_images i
-	LEFT JOIN fasitd_release_statuses s ON s.environment_id = i.environment_id
-		AND s.feature = i.feature
 WHERE
 	i.environment_id = @environment_id
 ORDER BY

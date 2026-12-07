@@ -244,7 +244,7 @@ func (q *Queries) ListCommandOutcomeCounts(ctx context.Context, arg ListCommandO
 const listFeatureImages = `-- name: ListFeatureImages :many
 SELECT
 	i.feature,
-	COALESCE(s.version, '')::TEXT AS feature_version,
+	i.feature_version,
 	i.workload_kind,
 	i.workload_namespace,
 	i.workload_name,
@@ -254,8 +254,6 @@ SELECT
 	i.digest
 FROM
 	fasitd_release_images i
-	LEFT JOIN fasitd_release_statuses s ON s.environment_id = i.environment_id
-		AND s.feature = i.feature
 WHERE
 	i.environment_id = $1
 ORDER BY

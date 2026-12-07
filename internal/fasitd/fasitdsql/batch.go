@@ -82,6 +82,7 @@ const insertReleaseImages = `-- name: InsertReleaseImages :batchexec
 INSERT INTO fasitd_release_images(
 	environment_id,
 	feature,
+	feature_version,
 	workload_kind,
 	workload_namespace,
 	workload_name,
@@ -98,7 +99,8 @@ VALUES (
 	$6,
 	$7,
 	$8,
-	$9)
+	$9,
+	$10)
 ON CONFLICT
 	DO NOTHING
 `
@@ -112,6 +114,7 @@ type InsertReleaseImagesBatchResults struct {
 type InsertReleaseImagesParams struct {
 	EnvironmentID     uuid.UUID
 	Feature           string
+	FeatureVersion    string
 	WorkloadKind      string
 	WorkloadNamespace string
 	WorkloadName      string
@@ -127,6 +130,7 @@ func (q *Queries) InsertReleaseImages(ctx context.Context, arg []InsertReleaseIm
 		vals := []interface{}{
 			a.EnvironmentID,
 			a.Feature,
+			a.FeatureVersion,
 			a.WorkloadKind,
 			a.WorkloadNamespace,
 			a.WorkloadName,

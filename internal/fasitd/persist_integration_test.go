@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/nais/fasit/internal/fasitd/fasitdsql"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nais/fasit/internal/fasitd/protogen"
@@ -67,6 +69,13 @@ func TestSetReleasesStoresImages(t *testing.T) {
 		}
 		if got := references(ctx, t, pool, envID); len(got) != 1 || got[0] != "registry.example/web:1" {
 			t.Errorf("references = %v, want the earlier report's", got)
+		}
+		images, err := fasitdsql.New(pool).ListFeatureImages(ctx, envID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(images) != 1 || images[0].FeatureVersion != "1.0.0" {
+			t.Errorf("ListFeatureImages = %+v, want the images' own version 1.0.0, not the later 1.0.1", images)
 		}
 		if got := reportedAt(ctx, t, pool, envID); got != 100 {
 			t.Errorf("reported_at = %d, want 100", got)

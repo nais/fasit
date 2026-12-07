@@ -104,9 +104,9 @@ func seedImages(ctx context.Context, t *testing.T, pool *pgxpool.Pool, envID uui
 		}
 	}
 	images := []fasitdsql.InsertReleaseImagesParams{
-		{EnvironmentID: envID, Feature: "web", WorkloadKind: "Deployment", WorkloadNamespace: "nais-system", WorkloadName: "web", Container: "web", Reference: "registry.example/web@sha256:abc", Digest: "sha256:abc"},
-		{EnvironmentID: envID, Feature: "web", WorkloadKind: "Deployment", WorkloadNamespace: "nais-system", WorkloadName: "web", Container: "migrate", Init: true, Reference: "registry.example/migrate:1"},
-		{EnvironmentID: envID, Feature: "ingress", WorkloadKind: "Deployment", WorkloadNamespace: "nais-system", WorkloadName: "controller", Container: "controller", Reference: "registry.example/ingress:2"},
+		{EnvironmentID: envID, Feature: "web", FeatureVersion: "1.0.0", WorkloadKind: "Deployment", WorkloadNamespace: "nais-system", WorkloadName: "web", Container: "web", Reference: "registry.example/web@sha256:abc", Digest: "sha256:abc"},
+		{EnvironmentID: envID, Feature: "web", FeatureVersion: "1.0.0", WorkloadKind: "Deployment", WorkloadNamespace: "nais-system", WorkloadName: "web", Container: "migrate", Init: true, Reference: "registry.example/migrate:1"},
+		{EnvironmentID: envID, Feature: "ingress", FeatureVersion: "2.0.0", WorkloadKind: "Deployment", WorkloadNamespace: "nais-system", WorkloadName: "controller", Container: "controller", Reference: "registry.example/ingress:2"},
 	}
 	var batchErr error
 	q.InsertReleaseImages(ctx, images).Exec(func(_ int, err error) {

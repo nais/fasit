@@ -2,6 +2,9 @@
 CREATE TABLE fasitd_release_images(
 	environment_id UUID NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
 	feature TEXT NOT NULL,
+	-- The release version the images were collected from, stored with them: a later report
+	-- without images updates the release status but keeps these.
+	feature_version TEXT NOT NULL,
 	workload_kind TEXT NOT NULL,
 	workload_namespace TEXT NOT NULL,
 	workload_name TEXT NOT NULL,

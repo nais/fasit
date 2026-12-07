@@ -13,6 +13,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/yaml"
 )
 
@@ -76,36 +77,54 @@ func ParseManifest(manifest, defaultNamespace string) ([]Workload, error) {
 	return workloads, nil
 }
 
-// workload decodes a document as its own kind, so that custom resources are
-// never decoded as a workload.
+// workload decodes a built-in workload by API group and kind. Anything else,
+// custom resources reusing a built-in kind name included, is skipped.
 func workload(doc []byte) (Workload, bool, error) {
 	var typ metav1.TypeMeta
 	if err := yaml.Unmarshal(doc, &typ); err != nil {
 		return Workload{}, false, err
 	}
+	gv, err := schema.ParseGroupVersion(typ.APIVersion)
+	if err != nil {
+		return Workload{}, false, err
+	}
 	var (
 		meta metav1.ObjectMeta
 		spec corev1.PodSpec
-		err  error
 	)
-	switch typ.Kind {
-	case "Deployment":
+	switch gv.Group + "/" + typ.Kind {
+	case "/Pod":
+		var o corev1.Pod
+		err = yaml.Unmarshal(doc, &o)
+		meta, spec = o.ObjectMeta, o.Spec
+	case "/ReplicationController":
+		var o corev1.ReplicationController
+		err = yaml.Unmarshal(doc, &o)
+		meta = o.ObjectMeta
+		if o.Spec.Template != nil {
+			spec = o.Spec.Template.Spec
+		}
+	case "apps/ReplicaSet":
+		var o appsv1.ReplicaSet
+		err = yaml.Unmarshal(doc, &o)
+		meta, spec = o.ObjectMeta, o.Spec.Template.Spec
+	case "apps/Deployment":
 		var o appsv1.Deployment
 		err = yaml.Unmarshal(doc, &o)
 		meta, spec = o.ObjectMeta, o.Spec.Template.Spec
-	case "StatefulSet":
+	case "apps/StatefulSet":
 		var o appsv1.StatefulSet
 		err = yaml.Unmarshal(doc, &o)
 		meta, spec = o.ObjectMeta, o.Spec.Template.Spec
-	case "DaemonSet":
+	case "apps/DaemonSet":
 		var o appsv1.DaemonSet
 		err = yaml.Unmarshal(doc, &o)
 		meta, spec = o.ObjectMeta, o.Spec.Template.Spec
-	case "Job":
+	case "batch/Job":
 		var o batchv1.Job
 		err = yaml.Unmarshal(doc, &o)
 		meta, spec = o.ObjectMeta, o.Spec.Template.Spec
-	case "CronJob":
+	case "batch/CronJob":
 		var o batchv1.CronJob
 		err = yaml.Unmarshal(doc, &o)
 		meta, spec = o.ObjectMeta, o.Spec.JobTemplate.Spec.Template.Spec

@@ -111,6 +111,7 @@ func setReleaseImages(ctx context.Context, q *fasitdsql.Queries, envID uuid.UUID
 				params = append(params, fasitdsql.InsertReleaseImagesParams{
 					EnvironmentID:     envID,
 					Feature:           r.GetName(),
+					FeatureVersion:    r.GetVersion(),
 					WorkloadKind:      w.GetKind(),
 					WorkloadNamespace: w.GetNamespace(),
 					WorkloadName:      w.GetName(),
