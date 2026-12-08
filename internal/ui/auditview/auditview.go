@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nais/fasit/internal/audit"
+	"github.com/nais/fasit/internal/ui/components"
 	"github.com/nais/fasit/internal/ui/view"
 	g "maragu.dev/gomponents"
 	h "maragu.dev/gomponents/html"
@@ -46,6 +47,37 @@ func Description(e *audit.Entry) string {
 		return e.Description
 	}
 	return e.Summary()
+}
+
+// DescriptionNode renders Description, showing an assignment's target labels
+// as the same pills used on the assignment pages.
+func DescriptionNode(e *audit.Entry) g.Node {
+	if e.ObjectType == audit.ObjectTypeFeatureAssignment && e.Action == audit.ActionCreated {
+		version := strings.TrimSpace(strings.TrimPrefix(strings.Split(strings.TrimSpace(e.Description), "→")[0], "version"))
+		if target, ok := auditTarget(e); ok && version != "" {
+			return g.Group([]g.Node{
+				g.Text("version " + version + " → "),
+				h.Span(h.Class("activity-labels"), components.LabelPills(target)),
+			})
+		}
+	}
+	return g.Text(Description(e))
+}
+
+// activityByline renders who did what in the activity list: "created by
+// @user", or "workflow by @user" (linking the run) for GitHub Actions actors.
+func activityByline(e *audit.Entry) g.Node {
+	if href := view.ActorWorkflowURL(e.Actor); href != "" {
+		return g.Group([]g.Node{
+			h.A(h.Href(href), g.Attr("target", "_blank"), g.Attr("rel", "noopener noreferrer"), g.Text("workflow")),
+			g.Text(" by "),
+			h.Span(h.Class("activity-actor"), view.ActorName(e.Actor)),
+		})
+	}
+	return g.Group([]g.Node{
+		g.Text(DisplayAction(e)),
+		g.If(e.Actor != "", g.Group([]g.Node{g.Text(" by "), h.Span(h.Class("activity-actor"), view.ActorNode(e.Actor))})),
+	})
 }
 
 // AssignmentHref returns the URL to a feature assignment's detail page, or ""
@@ -144,7 +176,7 @@ func DetailNode(e *audit.Entry) g.Node {
 	showDesc := desc != "" && !IsDescriptionRedundant(e)
 	return g.Group([]g.Node{
 		configCell(e),
-		g.If(showDesc, h.Div(g.Text(desc))),
+		g.If(showDesc, h.Div(DescriptionNode(e))),
 		uninstallLogsLink(e),
 	})
 }
@@ -259,16 +291,13 @@ func ActivityList(p ActivityListParams) g.Node {
 		items = append(items, h.Li(
 			h.Div(
 				h.Class("activity-meta"),
-				h.Span(
-					g.Text(DisplayAction(e)),
-					g.If(e.Actor != "", g.Group([]g.Node{g.Text(" by "), h.Span(h.Class("activity-actor"), view.ActorNode(e.Actor))})),
-				),
+				h.Span(activityByline(e)),
 				h.Span(h.Title(view.FormatTime(e.CreatedAt)), g.Text(view.RelativeTime(e.CreatedAt))),
 			),
 			h.Div(h.Class("activity-resource"), resourceFn(e)),
 			locationChip(e, p.ScopeEnv),
 			configCell(e),
-			g.If(showDesc, h.Div(h.Class("activity-description"), g.Text(desc))),
+			g.If(showDesc, h.Div(h.Class("activity-description"), DescriptionNode(e))),
 		))
 	}
 
@@ -341,12 +370,20 @@ func truncateVal(s string) string {
 	return s[:max] + "…"
 }
 
-func auditTargetDescription(e *audit.Entry) string {
+// auditTarget returns the target labels recorded in the entry's metadata.
+func auditTarget(e *audit.Entry) (map[string]string, bool) {
 	var metadata struct {
 		Target map[string]string `json:"target"`
 	}
-	if len(e.Metadata) > 0 && json.Unmarshal(e.Metadata, &metadata) == nil && len(metadata.Target) > 0 {
-		return formatLabels(metadata.Target)
+	if len(e.Metadata) == 0 || json.Unmarshal(e.Metadata, &metadata) != nil || len(metadata.Target) == 0 {
+		return nil, false
+	}
+	return metadata.Target, true
+}
+
+func auditTargetDescription(e *audit.Entry) string {
+	if target, ok := auditTarget(e); ok {
+		return formatLabels(target)
 	}
 	parts := strings.Split(e.Description, "→")
 	if len(parts) > 1 {
