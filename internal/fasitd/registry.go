@@ -59,15 +59,19 @@ func (r *registry) track(s *session) {
 	r.connected[s.key()] = append(r.connected[s.key()], s)
 }
 
-// untrack records s as closed with reason, keeping the most recent closures
-// per environment newest first.
-func (r *registry) untrack(s *session, reason string, now time.Time) {
+// untrack forgets s and, unless it ended as expected (drained by the agent or
+// closed by Fasit on token expiry), records it as an unexpected disconnect,
+// keeping the most recent per environment newest first.
+func (r *registry) untrack(s *session, reason string, expected bool, now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if list := slices.DeleteFunc(r.connected[s.key()], func(c *session) bool { return c == s }); len(list) > 0 {
 		r.connected[s.key()] = list
 	} else {
 		delete(r.connected, s.key())
+	}
+	if expected || s.stats.isDraining() {
+		return
 	}
 	closed := append([]ClosedSession{s.stats.toClosedSession(s.fasitdVersion, reason, now)}, r.closed[s.key()]...)
 	if len(closed) > recentClosedPerEnvironment {

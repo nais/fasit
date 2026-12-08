@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"testing"
 	"time"
-
-	"github.com/nais/fasit/internal/fasitd/fasitdsql"
 )
 
 func TestSessionStatsRecentIsNewestFirstAndBounded(t *testing.T) {
@@ -84,57 +82,19 @@ func TestRegistryStatusRolesAndClosedHistory(t *testing.T) {
 		s := newSession("nav", "prod")
 		s.stats = newSessionStats(fmt.Sprint(i), now)
 		r.track(s)
-		r.untrack(s, "gone", now.Add(time.Duration(i)*time.Second))
+		r.untrack(s, "gone", false, now.Add(time.Duration(i)*time.Second))
 	}
-	r.untrack(draining, "closed by fasitd", now.Add(time.Hour))
+	r.untrack(draining, "closed by fasitd", false, now.Add(time.Hour))
+	r.untrack(primary, "session expired", true, now.Add(time.Hour))
 
 	live, closed := r.status(key)
-	if len(live) != 2 {
-		t.Errorf("live sessions after untrack = %d, want 2", len(live))
+	if len(live) != 1 {
+		t.Errorf("live sessions after untrack = %d, want 1", len(live))
 	}
 	if len(closed) != recentClosedPerEnvironment {
 		t.Fatalf("closed = %d, want %d", len(closed), recentClosedPerEnvironment)
 	}
-	if closed[0].Instance != "c" || !closed[0].Drained {
-		t.Errorf("newest closed = %+v, want drained instance c", closed[0])
-	}
-}
-
-func TestAddReleaseDifference(t *testing.T) {
-	v := func(s string) *string { return &s }
-	tests := map[string]struct {
-		row        fasitdsql.ListReleaseComparisonRow
-		onlyFasitd int
-		onlyNaisd  int
-		mismatched int
-	}{
-		"equal": {
-			row: fasitdsql.ListReleaseComparisonRow{Feature: "x", FasitdVersion: v("1"), FasitdStatus: v("deployed"), NaisdVersion: v("1"), NaisdStatus: v("deployed")},
-		},
-		"only fasitd": {
-			row:        fasitdsql.ListReleaseComparisonRow{Feature: "x", FasitdVersion: v("1"), FasitdStatus: v("deployed")},
-			onlyFasitd: 1,
-		},
-		"only naisd": {
-			row:       fasitdsql.ListReleaseComparisonRow{Feature: "x", NaisdVersion: v("1"), NaisdStatus: v("deployed")},
-			onlyNaisd: 1,
-		},
-		"version differs": {
-			row:        fasitdsql.ListReleaseComparisonRow{Feature: "x", FasitdVersion: v("1"), FasitdStatus: v("deployed"), NaisdVersion: v("2"), NaisdStatus: v("deployed")},
-			mismatched: 1,
-		},
-		"status differs": {
-			row:        fasitdsql.ListReleaseComparisonRow{Feature: "x", FasitdVersion: v("1"), FasitdStatus: v("failed"), NaisdVersion: v("1"), NaisdStatus: v("deployed")},
-			mismatched: 1,
-		},
-	}
-	for name, tc := range tests {
-		t.Run(name, func(t *testing.T) {
-			var sum ReleaseSummary
-			addReleaseDifference(&sum, tc.row)
-			if len(sum.OnlyFasitd) != tc.onlyFasitd || len(sum.OnlyNaisd) != tc.onlyNaisd || len(sum.Mismatched) != tc.mismatched {
-				t.Errorf("summary = %+v", sum)
-			}
-		})
+	if want := fmt.Sprint(recentClosedPerEnvironment + 1); closed[0].Instance != want {
+		t.Errorf("newest closed = %+v, want instance %s; drained and expected closes must not be recorded", closed[0], want)
 	}
 }

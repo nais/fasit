@@ -78,7 +78,6 @@ type ClosedSession struct {
 	Version     string
 	ConnectedAt time.Time
 	ClosedAt    time.Time
-	Drained     bool
 	Reason      string
 	MessagesIn  int64
 	MessagesOut int64
@@ -146,6 +145,15 @@ func (st *sessionStats) recordDropped(kind MessageKind, summary string, now time
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.push(MessageRecord{Time: now, Direction: DirectionDropped, Kind: kind, Summary: summary})
+}
+
+func (st *sessionStats) isDraining() bool {
+	if st == nil {
+		return false
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return !st.drainingSince.IsZero()
 }
 
 func (st *sessionStats) markDraining(now time.Time) {
@@ -226,7 +234,6 @@ func (st *sessionStats) toClosedSession(version, reason string, now time.Time) C
 	c.ID = st.id
 	c.Instance = st.instance
 	c.ConnectedAt = st.connectedAt
-	c.Drained = !st.drainingSince.IsZero()
 	for _, n := range st.in {
 		c.MessagesIn += n
 	}

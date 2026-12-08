@@ -20,6 +20,8 @@ import (
 
 const sendBuffer = 64
 
+var errSessionExpired = status.Error(codes.Unauthenticated, "session expired; reconnect with a fresh token")
+
 // Server implements the fasitd gRPC session protocol. It accepts long-lived
 // bidirectional streams, tracks active sessions in memory, and persists the
 // reports agents send back into the fasitd_* tables.
@@ -96,7 +98,7 @@ func (s *Server) Connect(stream protogen.Fasitd_ConnectServer) (err error) {
 	defer func() {
 		s.retire(context.WithoutCancel(ctx), sess, "fasitd session closed before delivery")
 		close(sess.done)
-		s.registry.untrack(sess, closeReason(err), time.Now())
+		s.registry.untrack(sess, closeReason(err), errors.Is(err, errSessionExpired), time.Now())
 	}()
 
 	log.With("active_sessions", n).Info("fasitd session connected")
@@ -165,7 +167,7 @@ func (s *Server) Connect(stream protogen.Fasitd_ConnectServer) (err error) {
 			return err
 		case <-expired:
 			log.Info("fasitd session outlived its token; closing so the agent re-authenticates")
-			return status.Error(codes.Unauthenticated, "session expired; reconnect with a fresh token")
+			return errSessionExpired
 		case r := <-recvCh:
 			if r.err != nil {
 				if errors.Is(r.err, io.EOF) {
