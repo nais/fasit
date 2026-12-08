@@ -1332,6 +1332,11 @@ nav .user {
   background: var(--status-warning);
   color: #fff;
 }
+.fasitd-reasons {
+  margin: 0;
+  padding-left: 1.1em;
+}
+
 .fasitd-outcome + .fasitd-outcome {
   margin-left: 0.75rem;
 }

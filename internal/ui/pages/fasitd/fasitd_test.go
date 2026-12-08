@@ -34,9 +34,9 @@ func sampleOverview() fasitd.EnvironmentOverview {
 			},
 			{ID: uuid.New(), Instance: "fasitd-def", Version: "v1", Role: fasitd.RoleDraining, DrainingSince: now},
 		},
-		Closed:   []fasitd.ClosedSession{{Instance: "fasitd-old", Version: "v1", ConnectedAt: now.Add(-time.Hour), ClosedAt: now, Drained: true, Reason: "closed by fasitd"}},
+		Closed:   []fasitd.ClosedSession{{Instance: "fasitd-old", Version: "v1", ConnectedAt: now.Add(-time.Hour), ClosedAt: now, Reason: "closed by fasitd"}},
 		Outcomes: map[commandstatus.Status]int64{commandstatus.Deployed: 4, commandstatus.Undeliverable: 1},
-		Releases: fasitd.ReleaseSummary{Count: 5, ReportedAt: now, OnlyNaisd: []string{"naisd"}},
+		Releases: fasitd.ReleaseSummary{Count: 5, ReportedAt: now},
 	}
 }
 
@@ -50,7 +50,6 @@ func TestOverviewPageShowsEnvironmentSummary(t *testing.T) {
 		"fasitd-abc",
 		"4 deployed",
 		"1 undeliverable",
-		"1 differ from naisd",
 		"never reported",
 		"closed by fasitd",
 	} {
@@ -69,7 +68,6 @@ func TestEnvironmentContentShowsSessionsAndMessages(t *testing.T) {
 		"draining",
 		"kyverno@1.2.3 (d1)",
 		"heartbeat 3",
-		"only reported by naisd",
 		"fasitd-old",
 	} {
 		if !strings.Contains(html, want) {

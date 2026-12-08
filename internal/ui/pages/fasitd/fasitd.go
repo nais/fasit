@@ -78,7 +78,7 @@ func overviewRow(ov fasitd.EnvironmentOverview) g.Node {
 		h.Td(g.If(hasPrimary, g.Group([]g.Node{g.Text(primary.Version), instanceSuffix(primary.Instance)}))),
 		g.If(hasPrimary, view.TimeCell(primary.LastHeartbeat)),
 		g.If(!hasPrimary, h.Td()),
-		h.Td(outcomes(ov.Outcomes)),
+		h.Td(outcomes(ov.Outcomes, ov.UndeliverableReasons)),
 		h.Td(releaseSummary(ov.Releases)),
 	)
 }
@@ -102,11 +102,15 @@ func sessionCount(sessions []fasitd.SessionStatus) g.Node {
 	})
 }
 
-func outcomes(counts map[commandstatus.Status]int64) g.Node {
+func outcomes(counts map[commandstatus.Status]int64, undeliverable map[string]int64) g.Node {
 	var parts []g.Node
 	for _, s := range outcomeOrder {
 		if n := counts[s]; n > 0 {
-			parts = append(parts, h.Span(h.Class("fasitd-outcome "+outcomeClass(s)), h.Title(string(s)), g.Textf("%d %s", n, s)))
+			title := string(s)
+			if s == commandstatus.Undeliverable && len(undeliverable) > 0 {
+				title = strings.Join(reasonLines(undeliverable), "\n")
+			}
+			parts = append(parts, h.Span(h.Class("fasitd-outcome "+outcomeClass(s)), h.Title(title), g.Textf("%d %s", n, s)))
 		}
 	}
 	for _, s := range slices.Sorted(maps.Keys(counts)) {
@@ -118,6 +122,24 @@ func outcomes(counts map[commandstatus.Status]int64) g.Node {
 		return h.Span(h.Class("text-muted"), g.Text("none"))
 	}
 	return g.Group(parts)
+}
+
+// reasonLines lists reasons most frequent first.
+func reasonLines(reasons map[string]int64) []string {
+	keys := slices.SortedFunc(maps.Keys(reasons), func(a, b string) int {
+		return cmp.Or(cmp.Compare(reasons[b], reasons[a]), cmp.Compare(a, b))
+	})
+	lines := make([]string, len(keys))
+	for i, k := range keys {
+		lines[i] = fmt.Sprintf("%d × %s", reasons[k], cmp.Or(k, "no reason recorded"))
+	}
+	return lines
+}
+
+func undeliverableReasons(reasons map[string]int64) g.Node {
+	return h.Ul(h.Class("fasitd-reasons"), g.Map(reasonLines(reasons), func(line string) g.Node {
+		return h.Li(g.Text(line))
+	}))
 }
 
 func outcomeClass(s commandstatus.Status) string {
@@ -140,9 +162,6 @@ func releaseSummary(r fasitd.ReleaseSummary) g.Node {
 	return g.Group([]g.Node{
 		g.Textf("%d releases, ", r.Count),
 		h.Span(h.Title(view.FormatTime(r.ReportedAt)), g.Text(view.RelativeTime(r.ReportedAt))),
-		g.Text(" "),
-		g.If(r.Differences() == 0, h.Span(h.Class("badge status-success"), g.Text("matches naisd"))),
-		g.If(r.Differences() > 0, h.Span(h.Class("badge status-warning"), g.Textf("%d differ from naisd", r.Differences()))),
 	})
 }
 
@@ -176,8 +195,9 @@ func environmentDisconnectsCard(closed []fasitd.ClosedSession) g.Node {
 
 func disconnectsCard(rows []disconnect, showEnvironment bool) g.Node {
 	return h.Div(h.Class("card"), h.Div(h.Class("card-body"),
-		h.H2(h.Class("card-section-heading"), g.Text("Recent disconnects")),
-		g.If(len(rows) == 0, h.P(h.Class("text-muted"), g.Text("No sessions have closed since Fasit started."))),
+		h.H2(h.Class("card-section-heading"), g.Text("Unexpected disconnects")),
+		h.P(h.Class("text-muted"), g.Text("Sessions that ended without draining first. Planned rotations, shutdowns, self-upgrades and token-expiry closes are not listed.")),
+		g.If(len(rows) == 0, h.P(h.Class("text-muted"), g.Text("None since Fasit started."))),
 		g.If(len(rows) > 0, h.Table(
 			h.Class("table"),
 			h.THead(h.Tr(
@@ -187,7 +207,6 @@ func disconnectsCard(rows []disconnect, showEnvironment bool) g.Node {
 				h.Th(g.Text("Version")),
 				h.Th(g.Text("Duration")),
 				g.If(!showEnvironment, h.Th(g.Text("Messages in/out"))),
-				h.Th(g.Text("Drained")),
 				h.Th(g.Text("Reason")),
 			)),
 			h.TBody(g.Map(rows, func(d disconnect) g.Node {
@@ -198,7 +217,6 @@ func disconnectsCard(rows []disconnect, showEnvironment bool) g.Node {
 					h.Td(g.Text(d.Version)),
 					h.Td(g.Text(formatDuration(d.ClosedAt.Sub(d.ConnectedAt)))),
 					g.If(!showEnvironment, h.Td(g.Textf("%d / %d", d.MessagesIn, d.MessagesOut))),
-					h.Td(g.Text(yesNo(d.Drained))),
 					h.Td(g.Text(d.Reason)),
 				)
 			})),
@@ -215,12 +233,12 @@ func EnvironmentContent(ov fasitd.EnvironmentOverview) g.Node {
 			h.Div(
 				h.Class("environment-details-list"),
 				detailsItem("Sessions", sessionCount(ov.Sessions)),
-				detailsItem("Commands, last "+formatWindow(fasitd.OutcomeWindow), outcomes(ov.Outcomes)),
+				detailsItem("Commands, last "+formatWindow(fasitd.OutcomeWindow), outcomes(ov.Outcomes, ov.UndeliverableReasons)),
+				g.If(len(ov.UndeliverableReasons) > 0, detailsItem("Undeliverable because", undeliverableReasons(ov.UndeliverableReasons))),
 				detailsItem("Release inventory", releaseSummary(ov.Releases)),
 			),
 		)),
 		g.Map(ov.Sessions, sessionCard),
-		releaseDifferencesCard(ov.Releases),
 		environmentDisconnectsCard(ov.Closed),
 	})
 }
@@ -262,40 +280,6 @@ func sessionCard(s fasitd.SessionStatus) g.Node {
 				)
 			})),
 		)),
-	))
-}
-
-func releaseDifferencesCard(r fasitd.ReleaseSummary) g.Node {
-	if !r.Reported() || r.Differences() == 0 {
-		return nil
-	}
-	rows := make([]g.Node, 0, r.Differences())
-	for _, name := range r.OnlyFasitd {
-		rows = append(rows, h.Tr(h.Td(g.Text(name)), h.Td(g.Text("only reported by fasitd")), h.Td(), h.Td()))
-	}
-	for _, name := range r.OnlyNaisd {
-		rows = append(rows, h.Tr(h.Td(g.Text(name)), h.Td(g.Text("only reported by naisd")), h.Td(), h.Td()))
-	}
-	for _, m := range r.Mismatched {
-		rows = append(rows, h.Tr(
-			h.Td(g.Text(m.Name)),
-			h.Td(g.Text("differs")),
-			h.Td(g.Text(m.FasitdVersion+" ("+m.FasitdStatus+")")),
-			h.Td(g.Text(m.NaisdVersion+" ("+m.NaisdStatus+")")),
-		))
-	}
-	return h.Div(h.Class("card"), h.Div(h.Class("card-body"),
-		h.H2(h.Class("card-section-heading"), g.Text("Release inventory vs naisd")),
-		h.Table(
-			h.Class("table"),
-			h.THead(h.Tr(
-				h.Th(g.Text("Release")),
-				h.Th(g.Text("Difference")),
-				h.Th(g.Text("fasitd")),
-				h.Th(g.Text("naisd")),
-			)),
-			h.TBody(rows...),
-		),
 	))
 }
 
@@ -363,13 +347,6 @@ func directionTitle(d fasitd.Direction) string {
 	default:
 		return "fasitd to Fasit"
 	}
-}
-
-func yesNo(b bool) string {
-	if b {
-		return "yes"
-	}
-	return "no"
 }
 
 func formatDuration(d time.Duration) string {
