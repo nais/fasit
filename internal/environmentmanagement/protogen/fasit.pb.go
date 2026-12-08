@@ -1277,6 +1277,369 @@ func (x *UpdateEnvironmentResponse) GetEnvironment() *Environment {
 	return nil
 }
 
+type ListImageReportsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty lists all tenants.
+	Tenant        string `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListImageReportsRequest) Reset() {
+	*x = ListImageReportsRequest{}
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListImageReportsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListImageReportsRequest) ProtoMessage() {}
+
+func (x *ListImageReportsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListImageReportsRequest.ProtoReflect.Descriptor instead.
+func (*ListImageReportsRequest) Descriptor() ([]byte, []int) {
+	return file_schema_protobuf_fasit_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListImageReportsRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+type ImageReport struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Tenant         string                 `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	Environment    string                 `protobuf:"bytes,2,opt,name=environment,proto3" json:"environment,omitempty"`
+	ReportedAtUnix *int64                 `protobuf:"varint,3,opt,name=reported_at_unix,json=reportedAtUnix,proto3,oneof" json:"reported_at_unix,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ImageReport) Reset() {
+	*x = ImageReport{}
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImageReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImageReport) ProtoMessage() {}
+
+func (x *ImageReport) ProtoReflect() protoreflect.Message {
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImageReport.ProtoReflect.Descriptor instead.
+func (*ImageReport) Descriptor() ([]byte, []int) {
+	return file_schema_protobuf_fasit_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ImageReport) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *ImageReport) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *ImageReport) GetReportedAtUnix() int64 {
+	if x != nil && x.ReportedAtUnix != nil {
+		return *x.ReportedAtUnix
+	}
+	return 0
+}
+
+type ListImageReportsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Reports       []*ImageReport         `protobuf:"bytes,1,rep,name=reports,proto3" json:"reports,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListImageReportsResponse) Reset() {
+	*x = ListImageReportsResponse{}
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListImageReportsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListImageReportsResponse) ProtoMessage() {}
+
+func (x *ListImageReportsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListImageReportsResponse.ProtoReflect.Descriptor instead.
+func (*ListImageReportsResponse) Descriptor() ([]byte, []int) {
+	return file_schema_protobuf_fasit_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ListImageReportsResponse) GetReports() []*ImageReport {
+	if x != nil {
+		return x.Reports
+	}
+	return nil
+}
+
+type ListFeatureImagesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tenant        string                 `protobuf:"bytes,1,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	Environment   string                 `protobuf:"bytes,2,opt,name=environment,proto3" json:"environment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFeatureImagesRequest) Reset() {
+	*x = ListFeatureImagesRequest{}
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFeatureImagesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFeatureImagesRequest) ProtoMessage() {}
+
+func (x *ListFeatureImagesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFeatureImagesRequest.ProtoReflect.Descriptor instead.
+func (*ListFeatureImagesRequest) Descriptor() ([]byte, []int) {
+	return file_schema_protobuf_fasit_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ListFeatureImagesRequest) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *ListFeatureImagesRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+type FeatureImage struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Feature           string                 `protobuf:"bytes,1,opt,name=feature,proto3" json:"feature,omitempty"`
+	FeatureVersion    string                 `protobuf:"bytes,2,opt,name=feature_version,json=featureVersion,proto3" json:"feature_version,omitempty"`
+	WorkloadKind      string                 `protobuf:"bytes,3,opt,name=workload_kind,json=workloadKind,proto3" json:"workload_kind,omitempty"`
+	WorkloadNamespace string                 `protobuf:"bytes,4,opt,name=workload_namespace,json=workloadNamespace,proto3" json:"workload_namespace,omitempty"`
+	WorkloadName      string                 `protobuf:"bytes,5,opt,name=workload_name,json=workloadName,proto3" json:"workload_name,omitempty"`
+	Container         string                 `protobuf:"bytes,6,opt,name=container,proto3" json:"container,omitempty"`
+	Init              bool                   `protobuf:"varint,7,opt,name=init,proto3" json:"init,omitempty"`
+	Reference         string                 `protobuf:"bytes,8,opt,name=reference,proto3" json:"reference,omitempty"`
+	// Empty unless the reference pins a digest.
+	Digest        string `protobuf:"bytes,9,opt,name=digest,proto3" json:"digest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FeatureImage) Reset() {
+	*x = FeatureImage{}
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FeatureImage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FeatureImage) ProtoMessage() {}
+
+func (x *FeatureImage) ProtoReflect() protoreflect.Message {
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FeatureImage.ProtoReflect.Descriptor instead.
+func (*FeatureImage) Descriptor() ([]byte, []int) {
+	return file_schema_protobuf_fasit_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *FeatureImage) GetFeature() string {
+	if x != nil {
+		return x.Feature
+	}
+	return ""
+}
+
+func (x *FeatureImage) GetFeatureVersion() string {
+	if x != nil {
+		return x.FeatureVersion
+	}
+	return ""
+}
+
+func (x *FeatureImage) GetWorkloadKind() string {
+	if x != nil {
+		return x.WorkloadKind
+	}
+	return ""
+}
+
+func (x *FeatureImage) GetWorkloadNamespace() string {
+	if x != nil {
+		return x.WorkloadNamespace
+	}
+	return ""
+}
+
+func (x *FeatureImage) GetWorkloadName() string {
+	if x != nil {
+		return x.WorkloadName
+	}
+	return ""
+}
+
+func (x *FeatureImage) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
+func (x *FeatureImage) GetInit() bool {
+	if x != nil {
+		return x.Init
+	}
+	return false
+}
+
+func (x *FeatureImage) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *FeatureImage) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+type ListFeatureImagesResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Images []*FeatureImage        `protobuf:"bytes,1,rep,name=images,proto3" json:"images,omitempty"`
+	// Unset when the environment has never reported images.
+	ReportedAtUnix *int64 `protobuf:"varint,2,opt,name=reported_at_unix,json=reportedAtUnix,proto3,oneof" json:"reported_at_unix,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ListFeatureImagesResponse) Reset() {
+	*x = ListFeatureImagesResponse{}
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFeatureImagesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFeatureImagesResponse) ProtoMessage() {}
+
+func (x *ListFeatureImagesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_schema_protobuf_fasit_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFeatureImagesResponse.ProtoReflect.Descriptor instead.
+func (*ListFeatureImagesResponse) Descriptor() ([]byte, []int) {
+	return file_schema_protobuf_fasit_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListFeatureImagesResponse) GetImages() []*FeatureImage {
+	if x != nil {
+		return x.Images
+	}
+	return nil
+}
+
+func (x *ListFeatureImagesResponse) GetReportedAtUnix() int64 {
+	if x != nil && x.ReportedAtUnix != nil {
+		return *x.ReportedAtUnix
+	}
+	return 0
+}
+
 var File_schema_protobuf_fasit_proto protoreflect.FileDescriptor
 
 const file_schema_protobuf_fasit_proto_rawDesc = "" +
@@ -1364,7 +1727,33 @@ const file_schema_protobuf_fasit_proto_rawDesc = "" +
 	"\f_oidc_issuerB\x15\n" +
 	"\x13_oidc_discovery_url\"K\n" +
 	"\x19UpdateEnvironmentResponse\x12.\n" +
-	"\venvironment\x18\x01 \x01(\v2\f.EnvironmentR\venvironment*R\n" +
+	"\venvironment\x18\x01 \x01(\v2\f.EnvironmentR\venvironment\"1\n" +
+	"\x17ListImageReportsRequest\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\"\x8b\x01\n" +
+	"\vImageReport\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\x12 \n" +
+	"\venvironment\x18\x02 \x01(\tR\venvironment\x12-\n" +
+	"\x10reported_at_unix\x18\x03 \x01(\x03H\x00R\x0ereportedAtUnix\x88\x01\x01B\x13\n" +
+	"\x11_reported_at_unix\"B\n" +
+	"\x18ListImageReportsResponse\x12&\n" +
+	"\areports\x18\x01 \x03(\v2\f.ImageReportR\areports\"T\n" +
+	"\x18ListFeatureImagesRequest\x12\x16\n" +
+	"\x06tenant\x18\x01 \x01(\tR\x06tenant\x12 \n" +
+	"\venvironment\x18\x02 \x01(\tR\venvironment\"\xb2\x02\n" +
+	"\fFeatureImage\x12\x18\n" +
+	"\afeature\x18\x01 \x01(\tR\afeature\x12'\n" +
+	"\x0ffeature_version\x18\x02 \x01(\tR\x0efeatureVersion\x12#\n" +
+	"\rworkload_kind\x18\x03 \x01(\tR\fworkloadKind\x12-\n" +
+	"\x12workload_namespace\x18\x04 \x01(\tR\x11workloadNamespace\x12#\n" +
+	"\rworkload_name\x18\x05 \x01(\tR\fworkloadName\x12\x1c\n" +
+	"\tcontainer\x18\x06 \x01(\tR\tcontainer\x12\x12\n" +
+	"\x04init\x18\a \x01(\bR\x04init\x12\x1c\n" +
+	"\treference\x18\b \x01(\tR\treference\x12\x16\n" +
+	"\x06digest\x18\t \x01(\tR\x06digest\"\x86\x01\n" +
+	"\x19ListFeatureImagesResponse\x12%\n" +
+	"\x06images\x18\x01 \x03(\v2\r.FeatureImageR\x06images\x12-\n" +
+	"\x10reported_at_unix\x18\x02 \x01(\x03H\x00R\x0ereportedAtUnix\x88\x01\x01B\x13\n" +
+	"\x11_reported_at_unix*R\n" +
 	"\x0fEnvironmentKind\x12\v\n" +
 	"\aUNKNOWN\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -1384,7 +1773,10 @@ const file_schema_protobuf_fasit_proto_rawDesc = "" +
 	"\x13GetEnvironmentValue\x12\x1b.GetEnvironmentValueRequest\x1a\x1c.GetEnvironmentValueResponse\"\x00\x12X\n" +
 	"\x15ListEnvironmentValues\x12\x1d.ListEnvironmentValuesRequest\x1a\x1e.ListEnvironmentValuesResponse\"\x00\x12[\n" +
 	"\x16DeleteEnvironmentValue\x12\x1e.DeleteEnvironmentValueRequest\x1a\x1f.DeleteEnvironmentValueResponse\"\x00\x12L\n" +
-	"\x11UpdateEnvironment\x12\x19.UpdateEnvironmentRequest\x1a\x1a.UpdateEnvironmentResponse\"\x00B2Z0internal/environmentmanagement/protogen;protogenb\x06proto3"
+	"\x11UpdateEnvironment\x12\x19.UpdateEnvironmentRequest\x1a\x1a.UpdateEnvironmentResponse\"\x002\xac\x01\n" +
+	"\x11PlatformInventory\x12I\n" +
+	"\x10ListImageReports\x12\x18.ListImageReportsRequest\x1a\x19.ListImageReportsResponse\"\x00\x12L\n" +
+	"\x11ListFeatureImages\x12\x19.ListFeatureImagesRequest\x1a\x1a.ListFeatureImagesResponse\"\x00B2Z0internal/environmentmanagement/protogen;protogenb\x06proto3"
 
 var (
 	file_schema_protobuf_fasit_proto_rawDescOnce sync.Once
@@ -1399,7 +1791,7 @@ func file_schema_protobuf_fasit_proto_rawDescGZIP() []byte {
 }
 
 var file_schema_protobuf_fasit_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_schema_protobuf_fasit_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_schema_protobuf_fasit_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_schema_protobuf_fasit_proto_goTypes = []any{
 	(EnvironmentKind)(0),                   // 0: EnvironmentKind
 	(*Tenant)(nil),                         // 1: Tenant
@@ -1424,6 +1816,12 @@ var file_schema_protobuf_fasit_proto_goTypes = []any{
 	(*DeleteEnvironmentValueResponse)(nil), // 20: DeleteEnvironmentValueResponse
 	(*UpdateEnvironmentRequest)(nil),       // 21: UpdateEnvironmentRequest
 	(*UpdateEnvironmentResponse)(nil),      // 22: UpdateEnvironmentResponse
+	(*ListImageReportsRequest)(nil),        // 23: ListImageReportsRequest
+	(*ImageReport)(nil),                    // 24: ImageReport
+	(*ListImageReportsResponse)(nil),       // 25: ListImageReportsResponse
+	(*ListFeatureImagesRequest)(nil),       // 26: ListFeatureImagesRequest
+	(*FeatureImage)(nil),                   // 27: FeatureImage
+	(*ListFeatureImagesResponse)(nil),      // 28: ListFeatureImagesResponse
 }
 var file_schema_protobuf_fasit_proto_depIdxs = []int32{
 	3,  // 0: Environment.labels:type_name -> EnvironmentLabel
@@ -1437,29 +1835,35 @@ var file_schema_protobuf_fasit_proto_depIdxs = []int32{
 	4,  // 8: ListEnvironmentValuesResponse.values:type_name -> EnvironmentValue
 	3,  // 9: UpdateEnvironmentRequest.labels:type_name -> EnvironmentLabel
 	2,  // 10: UpdateEnvironmentResponse.environment:type_name -> Environment
-	5,  // 11: Fasit.CreateTenant:input_type -> CreateTenantRequest
-	7,  // 12: Fasit.GetTenant:input_type -> GetTenantRequest
-	9,  // 13: Fasit.CreateEnvironment:input_type -> CreateEnvironmentRequest
-	11, // 14: Fasit.GetEnvironment:input_type -> GetEnvironmentRequest
-	13, // 15: Fasit.SetEnvironmentValue:input_type -> SetEnvironmentValueRequest
-	15, // 16: Fasit.GetEnvironmentValue:input_type -> GetEnvironmentValueRequest
-	17, // 17: Fasit.ListEnvironmentValues:input_type -> ListEnvironmentValuesRequest
-	19, // 18: Fasit.DeleteEnvironmentValue:input_type -> DeleteEnvironmentValueRequest
-	21, // 19: Fasit.UpdateEnvironment:input_type -> UpdateEnvironmentRequest
-	6,  // 20: Fasit.CreateTenant:output_type -> CreateTenantResponse
-	8,  // 21: Fasit.GetTenant:output_type -> GetTenantResponse
-	10, // 22: Fasit.CreateEnvironment:output_type -> CreateEnvironmentResponse
-	12, // 23: Fasit.GetEnvironment:output_type -> GetEnvironmentResponse
-	14, // 24: Fasit.SetEnvironmentValue:output_type -> SetEnvironmentValueResponse
-	16, // 25: Fasit.GetEnvironmentValue:output_type -> GetEnvironmentValueResponse
-	18, // 26: Fasit.ListEnvironmentValues:output_type -> ListEnvironmentValuesResponse
-	20, // 27: Fasit.DeleteEnvironmentValue:output_type -> DeleteEnvironmentValueResponse
-	22, // 28: Fasit.UpdateEnvironment:output_type -> UpdateEnvironmentResponse
-	20, // [20:29] is the sub-list for method output_type
-	11, // [11:20] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	24, // 11: ListImageReportsResponse.reports:type_name -> ImageReport
+	27, // 12: ListFeatureImagesResponse.images:type_name -> FeatureImage
+	5,  // 13: Fasit.CreateTenant:input_type -> CreateTenantRequest
+	7,  // 14: Fasit.GetTenant:input_type -> GetTenantRequest
+	9,  // 15: Fasit.CreateEnvironment:input_type -> CreateEnvironmentRequest
+	11, // 16: Fasit.GetEnvironment:input_type -> GetEnvironmentRequest
+	13, // 17: Fasit.SetEnvironmentValue:input_type -> SetEnvironmentValueRequest
+	15, // 18: Fasit.GetEnvironmentValue:input_type -> GetEnvironmentValueRequest
+	17, // 19: Fasit.ListEnvironmentValues:input_type -> ListEnvironmentValuesRequest
+	19, // 20: Fasit.DeleteEnvironmentValue:input_type -> DeleteEnvironmentValueRequest
+	21, // 21: Fasit.UpdateEnvironment:input_type -> UpdateEnvironmentRequest
+	23, // 22: PlatformInventory.ListImageReports:input_type -> ListImageReportsRequest
+	26, // 23: PlatformInventory.ListFeatureImages:input_type -> ListFeatureImagesRequest
+	6,  // 24: Fasit.CreateTenant:output_type -> CreateTenantResponse
+	8,  // 25: Fasit.GetTenant:output_type -> GetTenantResponse
+	10, // 26: Fasit.CreateEnvironment:output_type -> CreateEnvironmentResponse
+	12, // 27: Fasit.GetEnvironment:output_type -> GetEnvironmentResponse
+	14, // 28: Fasit.SetEnvironmentValue:output_type -> SetEnvironmentValueResponse
+	16, // 29: Fasit.GetEnvironmentValue:output_type -> GetEnvironmentValueResponse
+	18, // 30: Fasit.ListEnvironmentValues:output_type -> ListEnvironmentValuesResponse
+	20, // 31: Fasit.DeleteEnvironmentValue:output_type -> DeleteEnvironmentValueResponse
+	22, // 32: Fasit.UpdateEnvironment:output_type -> UpdateEnvironmentResponse
+	25, // 33: PlatformInventory.ListImageReports:output_type -> ListImageReportsResponse
+	28, // 34: PlatformInventory.ListFeatureImages:output_type -> ListFeatureImagesResponse
+	24, // [24:35] is the sub-list for method output_type
+	13, // [13:24] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_schema_protobuf_fasit_proto_init() }
@@ -1471,15 +1875,17 @@ func file_schema_protobuf_fasit_proto_init() {
 	file_schema_protobuf_fasit_proto_msgTypes[4].OneofWrappers = []any{}
 	file_schema_protobuf_fasit_proto_msgTypes[8].OneofWrappers = []any{}
 	file_schema_protobuf_fasit_proto_msgTypes[20].OneofWrappers = []any{}
+	file_schema_protobuf_fasit_proto_msgTypes[23].OneofWrappers = []any{}
+	file_schema_protobuf_fasit_proto_msgTypes[27].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_schema_protobuf_fasit_proto_rawDesc), len(file_schema_protobuf_fasit_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   22,
+			NumMessages:   28,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_schema_protobuf_fasit_proto_goTypes,
 		DependencyIndexes: file_schema_protobuf_fasit_proto_depIdxs,

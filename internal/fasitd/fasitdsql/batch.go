@@ -77,3 +77,91 @@ func (b *AppendHelmLogsBatchResults) Close() error {
 	b.closed = true
 	return b.br.Close()
 }
+
+const insertReleaseImages = `-- name: InsertReleaseImages :batchexec
+INSERT INTO fasitd_release_images(
+	environment_id,
+	feature,
+	feature_version,
+	workload_kind,
+	workload_namespace,
+	workload_name,
+	container,
+	init,
+	reference,
+	digest)
+VALUES (
+	$1,
+	$2,
+	$3,
+	$4,
+	$5,
+	$6,
+	$7,
+	$8,
+	$9,
+	$10)
+ON CONFLICT
+	DO NOTHING
+`
+
+type InsertReleaseImagesBatchResults struct {
+	br     pgx.BatchResults
+	tot    int
+	closed bool
+}
+
+type InsertReleaseImagesParams struct {
+	EnvironmentID     uuid.UUID
+	Feature           string
+	FeatureVersion    string
+	WorkloadKind      string
+	WorkloadNamespace string
+	WorkloadName      string
+	Container         string
+	Init              bool
+	Reference         string
+	Digest            string
+}
+
+func (q *Queries) InsertReleaseImages(ctx context.Context, arg []InsertReleaseImagesParams) *InsertReleaseImagesBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{
+			a.EnvironmentID,
+			a.Feature,
+			a.FeatureVersion,
+			a.WorkloadKind,
+			a.WorkloadNamespace,
+			a.WorkloadName,
+			a.Container,
+			a.Init,
+			a.Reference,
+			a.Digest,
+		}
+		batch.Queue(insertReleaseImages, vals...)
+	}
+	br := q.db.SendBatch(ctx, batch)
+	return &InsertReleaseImagesBatchResults{br, len(arg), false}
+}
+
+func (b *InsertReleaseImagesBatchResults) Exec(f func(int, error)) {
+	defer b.br.Close()
+	for t := 0; t < b.tot; t++ {
+		if b.closed {
+			if f != nil {
+				f(t, ErrBatchAlreadyClosed)
+			}
+			continue
+		}
+		_, err := b.br.Exec()
+		if f != nil {
+			f(t, err)
+		}
+	}
+}
+
+func (b *InsertReleaseImagesBatchResults) Close() error {
+	b.closed = true
+	return b.br.Close()
+}

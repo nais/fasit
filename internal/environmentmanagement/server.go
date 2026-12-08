@@ -15,6 +15,7 @@ import (
 	"github.com/nais/fasit/internal/database/types"
 	"github.com/nais/fasit/internal/environmentmanagement/protogen"
 	"github.com/nais/fasit/internal/environmentmanagement/sqlgen"
+	"github.com/nais/fasit/internal/fasitd/fasitdsql"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -33,6 +34,7 @@ func NewGrpcServer(pool *pgxpool.Pool, loadContext contextloader.LoaderFunc, log
 		}),
 	)
 	protogen.RegisterFasitServer(s, &server{querier: sqlgen.New(pool), log: log})
+	protogen.RegisterPlatformInventoryServer(s, &inventoryServer{querier: fasitdsql.New(pool), log: log.With("subsystem", "platform-inventory")})
 	return s
 }
 

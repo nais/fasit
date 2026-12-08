@@ -94,9 +94,29 @@ message Release {
   string status = 3;
   int32 revision = 4;
   int64 last_deployed_unix = 5;
+  // Only meaningful when ReleaseInventory.images_reported is set.
+  repeated ReleaseWorkload workloads = 6;
 }
 
 message ReleaseInventory {
   int64 created_unix = 1;
   repeated Release releases = 2;
+  // Unset by older agents or when collection failed; Fasit then keeps the
+  // images it stored before.
+  bool images_reported = 3;
+}
+
+message ReleaseWorkload {
+  string kind = 1;
+  string namespace = 2;
+  string name = 3;
+  repeated ContainerImage containers = 4;
+}
+
+message ContainerImage {
+  string container = 1;
+  bool init = 2;
+  string reference = 3;
+  // Empty unless the reference pins a digest.
+  string digest = 4;
 }

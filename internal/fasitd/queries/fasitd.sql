@@ -148,3 +148,97 @@ GROUP BY
 ORDER BY
 	1;
 
+-- name: DeleteReleaseImagesInEnvironment :exec
+DELETE FROM fasitd_release_images
+WHERE environment_id = @environment_id;
+
+-- name: InsertReleaseImages :batchexec
+INSERT INTO fasitd_release_images(
+	environment_id,
+	feature,
+	feature_version,
+	workload_kind,
+	workload_namespace,
+	workload_name,
+	container,
+	init,
+	reference,
+	digest)
+VALUES (
+	@environment_id,
+	@feature,
+	@feature_version,
+	@workload_kind,
+	@workload_namespace,
+	@workload_name,
+	@container,
+	@init,
+	@reference,
+	@digest)
+ON CONFLICT
+	DO NOTHING;
+
+-- name: SetImageReport :exec
+INSERT INTO fasitd_image_reports(
+	environment_id,
+	reported_at)
+VALUES (
+	@environment_id,
+	@reported_at)
+ON CONFLICT (
+	environment_id)
+	DO UPDATE SET
+		reported_at = EXCLUDED.reported_at;
+
+-- name: ListImageReports :many
+SELECT
+	t.name AS tenant,
+	e.name AS environment,
+(r.reported_at IS NOT NULL)::BOOLEAN AS reported,
+	COALESCE(r.reported_at, 'epoch')::TIMESTAMPTZ AS reported_at
+FROM
+	environments e
+	JOIN tenants t ON t.id = e.tenant_id
+	LEFT JOIN fasitd_image_reports r ON r.environment_id = e.id
+WHERE
+	sqlc.narg(tenant)::TEXT IS NULL
+	OR t.name = sqlc.narg(tenant)
+ORDER BY
+	t.name,
+	e.name;
+
+-- name: GetImageReport :one
+SELECT
+	e.id AS environment_id,
+(r.reported_at IS NOT NULL)::BOOLEAN AS reported,
+	COALESCE(r.reported_at, 'epoch')::TIMESTAMPTZ AS reported_at
+FROM
+	environments e
+	JOIN tenants t ON t.id = e.tenant_id
+	LEFT JOIN fasitd_image_reports r ON r.environment_id = e.id
+WHERE
+	t.name = @tenant
+	AND e.name = @environment;
+
+-- name: ListFeatureImages :many
+SELECT
+	i.feature,
+	i.feature_version,
+	i.workload_kind,
+	i.workload_namespace,
+	i.workload_name,
+	i.container,
+	i.init,
+	i.reference,
+	i.digest
+FROM
+	fasitd_release_images i
+WHERE
+	i.environment_id = @environment_id
+ORDER BY
+	i.feature,
+	i.workload_kind,
+	i.workload_namespace,
+	i.workload_name,
+	i.container;
+
