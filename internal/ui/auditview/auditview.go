@@ -64,22 +64,6 @@ func DescriptionNode(e *audit.Entry) g.Node {
 	return g.Text(Description(e))
 }
 
-// activityByline renders who did what in the activity list: "created by
-// @user", or "workflow by @user" (linking the run) for GitHub Actions actors.
-func activityByline(e *audit.Entry) g.Node {
-	if href := view.ActorWorkflowURL(e.Actor); href != "" {
-		return g.Group([]g.Node{
-			h.A(h.Href(href), g.Attr("target", "_blank"), g.Attr("rel", "noopener noreferrer"), g.Text("workflow")),
-			g.Text(" by "),
-			h.Span(h.Class("activity-actor"), view.ActorName(e.Actor)),
-		})
-	}
-	return g.Group([]g.Node{
-		g.Text(DisplayAction(e)),
-		g.If(e.Actor != "", g.Group([]g.Node{g.Text(" by "), h.Span(h.Class("activity-actor"), view.ActorNode(e.Actor))})),
-	})
-}
-
 // AssignmentHref returns the URL to a feature assignment's detail page, or ""
 // when the entry has no linkable assignment id.
 func AssignmentHref(e *audit.Entry) string {
@@ -203,22 +187,6 @@ func configCell(e *audit.Entry) g.Node {
 	return ConfigChangeNode(e)
 }
 
-// locationChip renders the entry's location in the sidebar: tenant/env (unless
-// it matches the environment the list is already scoped to), or a "Global"
-// marker for global config entries.
-func locationChip(e *audit.Entry, scopeEnv string) g.Node {
-	if e.TenantName == "" || e.EnvironmentName == "" {
-		if e.ObjectType == audit.ObjectTypeConfiguration {
-			return h.Div(h.Class("activity-location"), EnvLink(e))
-		}
-		return nil
-	}
-	if e.TenantName+"/"+e.EnvironmentName == scopeEnv {
-		return nil
-	}
-	return h.Div(h.Class("activity-location"), EnvLink(e))
-}
-
 // ActivityTable renders the standard activity table (Action, Resource,
 // Environment, Details, Actor, When). When sortKey is non-empty the table is
 // sortable; otherwise it renders compact. Both the audit log and the front-page
@@ -256,63 +224,6 @@ func ActivityTable(entries []*audit.Entry, sortKey string) g.Node {
 		)),
 		h.TBody(g.Group(rows)),
 	)...)
-}
-
-// ActivityListParams configures the compact activity sidebar.
-type ActivityListParams struct {
-	Title   string
-	AllHref string
-	Entries []*audit.Entry
-	// ScopeEnv is the "tenant/env" the list is already scoped to (e.g. an
-	// instance page). Entries in that environment omit the location chip since
-	// it would just repeat the context. Empty means show location for any entry
-	// that has one.
-	ScopeEnv string
-	// ResourceNode overrides how the resource is rendered per entry.
-	// If nil, uses ResourceLink.
-	ResourceNode func(*audit.Entry) g.Node
-}
-
-// ActivityList renders a compact activity sidebar section.
-func ActivityList(p ActivityListParams) g.Node {
-	if len(p.Entries) == 0 {
-		return nil
-	}
-
-	resourceFn := p.ResourceNode
-	if resourceFn == nil {
-		resourceFn = ResourceLink
-	}
-
-	items := make([]g.Node, 0, len(p.Entries))
-	for _, e := range p.Entries {
-		desc := Description(e)
-		showDesc := desc != "" && !IsDescriptionRedundant(e)
-		items = append(items, h.Li(
-			h.Div(
-				h.Class("activity-meta"),
-				h.Span(activityByline(e)),
-				h.Span(h.Title(view.FormatTime(e.CreatedAt)), g.Text(view.RelativeTime(e.CreatedAt))),
-			),
-			h.Div(h.Class("activity-resource"), resourceFn(e)),
-			locationChip(e, p.ScopeEnv),
-			configCell(e),
-			g.If(showDesc, h.Div(h.Class("activity-description"), DescriptionNode(e))),
-		))
-	}
-
-	headerContent := []g.Node{
-		h.H3(g.Text(p.Title)),
-	}
-	if p.AllHref != "" {
-		headerContent = append(headerContent, h.A(h.Href(p.AllHref), h.Class("link-muted"), g.Text("All →")))
-	}
-
-	return h.Section(
-		h.Class("activity-section"),
-		h.Div(h.Class("activity-header"), g.Group(headerContent)),
-		h.Ul(h.Class("activity-list"), g.Group(items)),
-	)
 }
 
 // ConfigChangeNode renders a compact old→new diff for config audit entries.

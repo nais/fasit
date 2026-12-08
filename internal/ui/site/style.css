@@ -648,34 +648,107 @@ nav .user {
 }
 .activity-list {
   display: grid;
-  gap: 0.65rem;
+  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.activity-list li {
-  padding-bottom: 0.65rem;
-  border-bottom: 1px solid var(--border-subtle);
+.activity-card {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
-.activity-list li:last-child {
-  border-bottom: none;
-  padding-bottom: 0;
+.activity-card:hover {
+  border-color: var(--border-hover);
 }
-.activity-meta {
+.activity-card-top,
+.activity-card-bottom {
   display: flex;
   justify-content: space-between;
-  gap: 0.75rem;
-  color: var(--text-muted);
-  font-size: 0.8rem;
+  gap: 0.5rem;
+  min-width: 0;
 }
-.activity-resource {
-  margin-top: 0.2rem;
-  font-size: 0.95rem;
+/* The title may wrap; keep the time level with its first line. */
+.activity-card-top {
+  align-items: flex-start;
+}
+.activity-card-bottom {
+  align-items: center;
+}
+.activity-title {
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-heading);
   overflow-wrap: anywhere;
 }
+.activity-title code {
+  font-size: 0.85rem;
+}
+.activity-time {
+  flex-shrink: 0;
+  white-space: nowrap;
+  /* Matches the title's first line so the time sits level with it. */
+  line-height: 1.6;
+}
+.activity-body {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.activity-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.activity-labels .label-filter-tag {
+  margin: 0;
+}
+.activity-action,
+.activity-actor,
+.activity-user,
+.activity-icon-link {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+.activity-action-created {
+  color: var(--status-success);
+}
+.activity-action-deleted,
+.activity-action-uninstall,
+.activity-action-uninstalled {
+  color: var(--status-error);
+}
+.activity-action-redeployed,
+.activity-action-triggered {
+  color: var(--status-pending);
+}
+.activity-actor {
+  gap: 0.4rem;
+  color: var(--text-secondary);
+}
+.activity-actor a {
+  color: inherit;
+}
+.activity-actor a:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+.activity-icon {
+  display: block;
+  flex-shrink: 0;
+}
 .activity-location {
-  margin-top: 0.1rem;
-  font-size: 0.8rem;
   color: var(--text-muted);
 }
 .env-global {
@@ -684,24 +757,6 @@ nav .user {
 }
 .env-global::first-letter {
   font-size: 0.85em;
-}
-.activity-description {
-  margin-top: 0.15rem;
-  color: var(--text-muted);
-  font-size: 0.875rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.activity-labels {
-  display: inline-flex;
-  flex-wrap: wrap;
-  vertical-align: middle;
-}
-.activity-labels .label-filter-tag {
-  margin: 0.125rem 0.25rem 0.125rem 0;
-}
-.activity-actor {
-  color: var(--text-secondary);
 }
 .val-old {
   text-decoration: line-through;

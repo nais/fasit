@@ -859,22 +859,12 @@ func envActivitySidebar(page *FeaturePage) g.Node {
 	return h.Aside(
 		h.Class("right-sidebar"),
 		components.CardCompact(auditview.ActivityList(auditview.ActivityListParams{
-			Title:        title,
-			ScopeEnv:     page.Tenant.Name + "/" + page.Environment.Name,
-			AllHref:      "/auditlog?q=" + url.QueryEscape(page.Feature.Name+" "+page.Tenant.Name+"/"+page.Environment.Name),
-			Entries:      page.AuditEntries,
-			ResourceNode: envResourceNode,
+			Title:    title,
+			ScopeEnv: page.Tenant.Name + "/" + page.Environment.Name,
+			AllHref:  "/auditlog?q=" + url.QueryEscape(page.Feature.Name+" "+page.Tenant.Name+"/"+page.Environment.Name),
+			Entries:  page.AuditEntries,
 		})),
 	)
-}
-
-func envResourceNode(e *audit.Entry) g.Node {
-	if e.ObjectType == audit.ObjectTypeConfiguration {
-		if i := strings.IndexByte(e.ObjectID, '/'); i > 0 {
-			return h.Code(g.Text(e.ObjectID[i+1:]))
-		}
-	}
-	return auditview.ResourceLink(e)
 }
 
 func configTable(page *FeaturePage, configurable, computed, orphaned []FeatureConfigItem) g.Node {
