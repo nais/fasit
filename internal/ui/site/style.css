@@ -692,6 +692,14 @@ nav .user {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
+.activity-labels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  vertical-align: middle;
+}
+.activity-labels .label-filter-tag {
+  margin: 0.125rem 0.25rem 0.125rem 0;
+}
 .activity-actor {
   color: var(--text-secondary);
 }

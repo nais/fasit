@@ -213,3 +213,60 @@ func TestNonConfigNonRedeployDescriptionIsShown(t *testing.T) {
 		t.Error("assignment created description should not be redundant")
 	}
 }
+
+func TestAssignmentCreatedRendersTargetAsLabelPills(t *testing.T) {
+	e := &audit.Entry{
+		Action:      audit.ActionCreated,
+		ObjectType:  audit.ObjectTypeFeatureAssignment,
+		ObjectID:    "gargle",
+		Description: "version 2026-10-23-092122-383fe67",
+		Metadata:    json.RawMessage(`{"target":{"tenant":"ci-nais","kind":"onprem"}}`),
+	}
+
+	rendered := renderToString(t, DescriptionNode(e))
+	for _, want := range []string{
+		"version 2026-10-23-092122-383fe67",
+		`<span class="label-filter-tag">kind: onprem</span>`,
+		`<span class="label-filter-tag">tenant: ci-nais</span>`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("rendered description missing %q, got %q", want, rendered)
+		}
+	}
+	if strings.Contains(rendered, "kind=onprem") {
+		t.Errorf("target should render as pills, not key=value text, got %q", rendered)
+	}
+}
+
+func TestDescriptionNodeFallsBackToTextWithoutTargetMetadata(t *testing.T) {
+	e := &audit.Entry{
+		Action:      audit.ActionCreated,
+		ObjectType:  audit.ObjectTypeFeatureAssignment,
+		ObjectID:    "loki",
+		Description: "version 1.0.0 → kind=tenant",
+	}
+
+	rendered := renderToString(t, DescriptionNode(e))
+	if !strings.Contains(rendered, "kind=tenant") || strings.Contains(rendered, "label-filter-tag") {
+		t.Errorf("legacy entries should keep their text description, got %q", rendered)
+	}
+}
+
+func TestActivityBylineForWorkflowActor(t *testing.T) {
+	e := &audit.Entry{Action: audit.ActionCreated, Actor: "thokra-nav@nais/gargle/12345"}
+
+	rendered := renderToString(t, activityByline(e))
+	want := `<a href="https://github.com/nais/gargle/actions/runs/12345" target="_blank" rel="noopener noreferrer">workflow</a> by <span class="activity-actor">@thokra-nav</span>`
+	if rendered != want {
+		t.Errorf("byline = %q, want %q", rendered, want)
+	}
+}
+
+func TestActivityBylineForHumanActor(t *testing.T) {
+	e := &audit.Entry{Action: audit.ActionCreated, Actor: "vegar@nais.io"}
+
+	rendered := renderToString(t, activityByline(e))
+	if !strings.HasPrefix(rendered, "created by ") || strings.Contains(rendered, "workflow") {
+		t.Errorf("byline = %q, want %q prefix", rendered, "created by ")
+	}
+}
