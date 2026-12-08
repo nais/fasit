@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -71,14 +72,15 @@ func getOIDCVerifier(issuer, discoveryURL, audience string, now time.Time) (*oid
 }
 
 // get returns the key set for an issuer. Without an explicit discovery URL the
-// issuer's /.well-known/openid-configuration is used and must name the same
-// issuer; an explicit discovery URL (e.g. a proxy for an on-prem apiserver) is
-// trusted as configured, and the token's iss is still checked against issuer.
+// issuer's own /.well-known/openid-configuration is used. An explicit discovery
+// URL is a public mirror of an issuer that Fasit cannot reach directly (an
+// on-prem apiserver): its document still names the internal jwks_uri, so the
+// keys are fetched from the mirror's host instead. The default document must
+// name the issuer; for a mirror the token's iss is still checked against it.
 func (c *keySetCache) get(issuer, discoveryURL string, now time.Time) (oidc.KeySet, error) {
-	expectIssuer := ""
-	if discoveryURL == "" {
+	mirrored := discoveryURL != ""
+	if !mirrored {
 		discoveryURL = strings.TrimSuffix(issuer, "/") + "/.well-known/openid-configuration"
-		expectIssuer = issuer
 	}
 
 	c.mu.Lock()
@@ -99,7 +101,7 @@ func (c *keySetCache) get(issuer, discoveryURL string, now time.Time) (oidc.KeyS
 	// Detached from any single caller so a disconnecting client does not
 	// cancel the fetch for the others.
 	v, err, _ := c.group.Do(discoveryURL, func() (any, error) {
-		return c.fetch(discoveryURL, expectIssuer)
+		return c.fetch(discoveryURL, issuer, mirrored)
 	})
 
 	c.mu.Lock()
@@ -118,7 +120,7 @@ func (c *keySetCache) get(issuer, discoveryURL string, now time.Time) (oidc.KeyS
 	return keySet, nil
 }
 
-func (c *keySetCache) fetch(discoveryURL, expectIssuer string) (oidc.KeySet, error) {
+func (c *keySetCache) fetch(discoveryURL, issuer string, mirrored bool) (oidc.KeySet, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), oidcFetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discoveryURL, nil)
@@ -142,13 +144,34 @@ func (c *keySetCache) fetch(discoveryURL, expectIssuer string) (oidc.KeySet, err
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxDiscoveryDoc)).Decode(&doc); err != nil {
 		return nil, fmt.Errorf("decode discovery document: %w", err)
 	}
-	if expectIssuer != "" && doc.Issuer != expectIssuer {
-		return nil, fmt.Errorf("discovery document %s names issuer %q, want %q", discoveryURL, doc.Issuer, expectIssuer)
+	if !mirrored && doc.Issuer != issuer {
+		return nil, fmt.Errorf("discovery document %s names issuer %q, want %q", discoveryURL, doc.Issuer, issuer)
 	}
 	if doc.JWKSURI == "" {
 		return nil, fmt.Errorf("discovery document %s has no jwks_uri", discoveryURL)
 	}
+	jwksURL := doc.JWKSURI
+	if mirrored {
+		if jwksURL, err = onHostOf(discoveryURL, doc.JWKSURI); err != nil {
+			return nil, err
+		}
+	}
 
 	// The key set outlives this request; it only inherits the HTTP client.
-	return oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), c.client), doc.JWKSURI), nil
+	return oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), c.client), jwksURL), nil
+}
+
+// onHostOf returns target with its scheme and host replaced by those of base,
+// keeping target's path and query.
+func onHostOf(base, target string) (string, error) {
+	b, err := url.Parse(base)
+	if err != nil {
+		return "", fmt.Errorf("parse discovery URL %q: %w", base, err)
+	}
+	t, err := url.Parse(target)
+	if err != nil {
+		return "", fmt.Errorf("parse jwks_uri %q: %w", target, err)
+	}
+	t.Scheme, t.Host, t.User = b.Scheme, b.Host, nil
+	return t.String(), nil
 }

@@ -116,3 +116,42 @@ func TestSessionDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestKeySetCacheFetchesKeysFromMirrorHost(t *testing.T) {
+	var jwksHits atomic.Int32
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_, _ = fmt.Fprint(w, `{"issuer":"https://apiserver.ci-fss.nais.io","jwks_uri":"https://apiserver.ci-fss.nais.io/openid/v1/jwks"}`)
+		case "/openid/v1/jwks":
+			jwksHits.Add(1)
+			_, _ = fmt.Fprint(w, `{"keys":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(mirror.Close)
+
+	c := newKeySetCache(mirror.Client())
+	keySet, err := c.get("https://apiserver.ci-fss.nais.io", mirror.URL+"/.well-known/openid-configuration", time.Now())
+	if err != nil {
+		t.Fatalf("discovery via mirror: %v", err)
+	}
+
+	// Any token makes the key set fetch its JWKS; it fails to verify, but the
+	// fetch must have gone to the mirror rather than the internal apiserver.
+	_, _ = keySet.VerifySignature(context.Background(), unsignedToken(t, map[string]any{"sub": "x"}))
+	if jwksHits.Load() == 0 {
+		t.Errorf("JWKS was not fetched from the mirror host")
+	}
+}
+
+func TestOnHostOf(t *testing.T) {
+	got, err := onHostOf("https://apiserver-oidc.ci-fss.nais.io/.well-known/openid-configuration", "https://apiserver.ci-fss.nais.io/openid/v1/jwks")
+	if err != nil {
+		t.Fatalf("onHostOf: %v", err)
+	}
+	if want := "https://apiserver-oidc.ci-fss.nais.io/openid/v1/jwks"; got != want {
+		t.Errorf("onHostOf = %q, want %q", got, want)
+	}
+}
