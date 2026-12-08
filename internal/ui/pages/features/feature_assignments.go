@@ -334,7 +334,7 @@ func renderCard(c card, featureName, chart string, prefs ViewPrefs, fallbackVers
 		h.Class("assignment-row-head"),
 		h.Span(h.Class("card-group-title"), g.Text(c.Title)),
 		flowArrow(),
-		h.Span(h.Class("feature-card-labels"), labelPills(c.Labels)),
+		h.Span(h.Class("feature-card-labels"), components.LabelPills(c.Labels)),
 	)
 
 	content := []g.Node{head}
@@ -778,22 +778,6 @@ func versionSelect(selectID, customID, labelID string, versions []string) g.Node
 			h.Button(h.Type("button"), h.Class("btn-small btn-outline"), g.Attr("data-use-version-list", ""), g.Text("Use version list")),
 		),
 	)
-}
-
-func labelPills(labels map[string]string) g.Node {
-	if len(labels) == 0 {
-		return h.Span(h.Class("label-filter-tag"), g.Text("All environments"))
-	}
-	keys := make([]string, 0, len(labels))
-	for k := range labels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	pills := make([]g.Node, 0, len(keys))
-	for _, k := range keys {
-		pills = append(pills, h.Span(h.Class("label-filter-tag"), g.Text(k+": "+labels[k])))
-	}
-	return g.Group(pills)
 }
 
 func featureAssignmentEnvStatuses(ctx context.Context, feature *featurepkg.Feature) []AssignmentEnvStatus {
