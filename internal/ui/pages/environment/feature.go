@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -1093,28 +1092,12 @@ func assignmentsTab(page *FeaturePage) g.Node {
 					h.Td(h.A(h.Href("/features/"+page.Feature.Name+"/assignments/"+dep.ID), g.Text(dep.ID[:8]))),
 					h.Td(g.Text(dep.Version)),
 					h.Td(components.Status(dep.Status)),
-					h.Td(labelPills(dep.TargetLabels)),
+					h.Td(components.LabelPills(dep.TargetLabels)),
 					h.Td(g.Text(dep.Created)),
 				)
 			}))),
 		),
 	)
-}
-
-func labelPills(labels map[string]string) g.Node {
-	if len(labels) == 0 {
-		return h.Span(h.Class("label-filter-tag"), g.Text("All environments"))
-	}
-	keys := make([]string, 0, len(labels))
-	for k := range labels {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	pills := make([]g.Node, 0, len(keys))
-	for _, k := range keys {
-		pills = append(pills, h.Span(h.Class("label-filter-tag"), g.Text(k+": "+labels[k])))
-	}
-	return g.Group(pills)
 }
 
 func featureBasePath(r *http.Request) string {
