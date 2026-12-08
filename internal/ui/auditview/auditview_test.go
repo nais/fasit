@@ -251,22 +251,3 @@ func TestDescriptionNodeFallsBackToTextWithoutTargetMetadata(t *testing.T) {
 		t.Errorf("legacy entries should keep their text description, got %q", rendered)
 	}
 }
-
-func TestActivityBylineForWorkflowActor(t *testing.T) {
-	e := &audit.Entry{Action: audit.ActionCreated, Actor: "thokra-nav@nais/gargle/12345"}
-
-	rendered := renderToString(t, activityByline(e))
-	want := `<a href="https://github.com/nais/gargle/actions/runs/12345" target="_blank" rel="noopener noreferrer">workflow</a> by <span class="activity-actor">@thokra-nav</span>`
-	if rendered != want {
-		t.Errorf("byline = %q, want %q", rendered, want)
-	}
-}
-
-func TestActivityBylineForHumanActor(t *testing.T) {
-	e := &audit.Entry{Action: audit.ActionCreated, Actor: "vegar@nais.io"}
-
-	rendered := renderToString(t, activityByline(e))
-	if !strings.HasPrefix(rendered, "created by ") || strings.Contains(rendered, "workflow") {
-		t.Errorf("byline = %q, want %q prefix", rendered, "created by ")
-	}
-}

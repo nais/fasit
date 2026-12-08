@@ -468,10 +468,9 @@ func detailPage(data *DetailPage) g.Node {
 		rightSidebar = h.Aside(
 			h.Class("right-sidebar"),
 			components.CardCompact(auditview.ActivityList(auditview.ActivityListParams{
-				Title:        title,
-				AllHref:      "/auditlog?q=" + url.QueryEscape(data.CurrentFeature.Name),
-				Entries:      data.RecentActivity,
-				ResourceNode: featureActivityResourceNode,
+				Title:   title,
+				AllHref: "/auditlog?q=" + url.QueryEscape(data.CurrentFeature.Name),
+				Entries: data.RecentActivity,
 			})),
 		)
 	}
@@ -495,20 +494,6 @@ func featureSidebar(data *DetailPage) g.Node {
 // feature-scoped page: config keys without the feature prefix, and assignment
 // events as a bare "assignment" link (the feature is already the page context;
 // the version and target are shown in the entry description).
-func featureActivityResourceNode(e *audit.Entry) g.Node {
-	switch e.ObjectType {
-	case audit.ObjectTypeConfiguration:
-		if i := strings.IndexByte(e.ObjectID, '/'); i > 0 {
-			return h.Code(g.Text(e.ObjectID[i+1:]))
-		}
-	case audit.ObjectTypeFeatureAssignment:
-		if href := auditview.AssignmentHref(e); href != "" {
-			return h.A(h.Href(href), g.Text("assignment"))
-		}
-	}
-	return auditview.ResourceLink(e)
-}
-
 func handleFeatureLoadError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.Redirect(w, r, "/features", http.StatusSeeOther)
