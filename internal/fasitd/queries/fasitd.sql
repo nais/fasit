@@ -115,23 +115,36 @@ ORDER BY
 	1,
 	2;
 
--- name: ListReleaseComparison :many
+-- name: ListUndeliverableReasons :many
 SELECT
-	COALESCE(f.environment_id, n.environment_id)::UUID AS environment_id,
-	COALESCE(f.feature, n.feature)::TEXT AS feature,
-	f.version AS fasitd_version,
-	f.status AS fasitd_status,
-	n.version AS naisd_version,
-	n.status AS naisd_status
+	c.environment_id,
+	latest.message AS reason,
+	count(*)::BIGINT AS count
 FROM
-	fasitd_release_statuses f
-	FULL OUTER JOIN release_statuses n ON n.environment_id = f.environment_id
-	AND n.feature = f.feature
+	fasitd_commands c
+	CROSS JOIN LATERAL (
+		SELECT
+			s.status,
+			s.message
+		FROM
+			fasitd_command_statuses s
+		WHERE
+			s.diid = c.diid
+		ORDER BY
+			s.created DESC,
+			s.id DESC
+		LIMIT 1) latest
 WHERE
-	sqlc.narg(environment_id)::UUID IS NULL
-	OR COALESCE(f.environment_id, n.environment_id) = sqlc.narg(environment_id)
+	c.created >= @since
+	AND latest.status = 'undeliverable'
+	AND (sqlc.narg(environment_id)::UUID IS NULL
+		OR c.environment_id = sqlc.narg(environment_id))
+GROUP BY
+	c.environment_id,
+	latest.message
 ORDER BY
-	2;
+	1,
+	3 DESC;
 
 -- name: ListReleaseInventoryReports :many
 SELECT

@@ -15,8 +15,8 @@ type Querier interface {
 	DeleteReleaseStatusesInEnvironment(ctx context.Context, environmentID uuid.UUID) error
 	GetCommandByDIID(ctx context.Context, diid uuid.UUID) (GetCommandByDIIDRow, error)
 	ListCommandOutcomeCounts(ctx context.Context, arg ListCommandOutcomeCountsParams) ([]ListCommandOutcomeCountsRow, error)
-	ListReleaseComparison(ctx context.Context, environmentID *uuid.UUID) ([]ListReleaseComparisonRow, error)
 	ListReleaseInventoryReports(ctx context.Context, environmentID *uuid.UUID) ([]ListReleaseInventoryReportsRow, error)
+	ListUndeliverableReasons(ctx context.Context, arg ListUndeliverableReasonsParams) ([]ListUndeliverableReasonsRow, error)
 	SetReleaseStatus(ctx context.Context, arg SetReleaseStatusParams) error
 }
 
