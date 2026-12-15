@@ -834,8 +834,11 @@ func overviewTab(page *FeaturePage) g.Node {
 	configurable := make([]FeatureConfigItem, 0, len(page.Feature.ConfigItems))
 	computed := make([]FeatureConfigItem, 0, len(page.Feature.ConfigItems))
 	orphaned := make([]FeatureConfigItem, 0)
+	notApplicable := make([]FeatureConfigItem, 0)
 	for _, item := range page.Feature.ConfigItems {
 		switch {
+		case item.NotApplicable != "":
+			notApplicable = append(notApplicable, item)
 		case item.IsOrphaned:
 			orphaned = append(orphaned, item)
 		case item.IsConfigurable:
@@ -847,7 +850,7 @@ func overviewTab(page *FeaturePage) g.Node {
 
 	return h.Div(
 		h.Class("tab-content-wrapper env-feature-overview"),
-		configTable(page, configurable, computed, orphaned),
+		configTable(page, configurable, computed, orphaned, notApplicable),
 	)
 }
 
@@ -867,8 +870,8 @@ func envActivitySidebar(page *FeaturePage) g.Node {
 	)
 }
 
-func configTable(page *FeaturePage, configurable, computed, orphaned []FeatureConfigItem) g.Node {
-	if len(configurable) == 0 && len(computed) == 0 && len(orphaned) == 0 {
+func configTable(page *FeaturePage, configurable, computed, orphaned, notApplicable []FeatureConfigItem) g.Node {
+	if len(configurable) == 0 && len(computed) == 0 && len(orphaned) == 0 && len(notApplicable) == 0 {
 		return h.Div(h.H3(g.Text("Configuration")), h.P(h.Class("text-muted"), g.Text("No configuration.")))
 	}
 	const formID = "config-batch-form"
@@ -903,6 +906,7 @@ func configTable(page *FeaturePage, configurable, computed, orphaned []FeatureCo
 
 	return h.Div(
 		staleValuesSection(page, orphaned),
+		ignoredValuesSection(page, notApplicable),
 		h.Div(
 			h.Class("config-editable-section"),
 			header,
@@ -933,6 +937,31 @@ func staleValuesSection(page *FeaturePage, items []FeatureConfigItem) g.Node {
 		h.H3(g.Text("Unused configuration")),
 		h.P(h.Class("text-muted"),
 			g.Text("These stored values are not configurable in the current Feature.yaml, so they have no effect. They can be removed.")),
+		h.Table(
+			h.Class("table config-stale-table"),
+			h.THead(h.Tr(
+				h.Th(g.Text("Key")),
+				h.Th(g.Text("Value")),
+				h.Th(g.Text("Source")),
+			)),
+			h.TBody(g.Group(rows)),
+		),
+	)
+}
+
+func ignoredValuesSection(page *FeaturePage, items []FeatureConfigItem) g.Node {
+	if len(items) == 0 {
+		return nil
+	}
+	rows := make([]g.Node, 0, len(items))
+	for _, item := range items {
+		rows = append(rows, staleRow(page, item))
+	}
+	return h.Div(
+		h.Class("config-stale-section"),
+		h.H3(g.Text("Ignored configuration")),
+		h.P(h.Class("text-muted"),
+			g.Textf("These stored values are ignored for %s clusters (ignoreKind in Feature.yaml), so they have no effect here. They can be removed.", items[0].NotApplicable)),
 		h.Table(
 			h.Class("table config-stale-table"),
 			h.THead(h.Tr(

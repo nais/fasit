@@ -465,12 +465,13 @@ func (e *ConfigType) UnmarshalJSON(b []byte) error {
 }
 
 type Configuration struct {
-	ID      uuid.UUID       `json:"id"`
-	Value   *Value          `json:"value"`
-	Content json.RawMessage `json:"content"`
-	Created time.Time       `json:"created"`
-	Source  ConfigSource    `json:"source"`
-	Key     string          `json:"key"`
+	ID            uuid.UUID       `json:"id"`
+	Value         *Value          `json:"value"`
+	Content       json.RawMessage `json:"content"`
+	Created       time.Time       `json:"created"`
+	Source        ConfigSource    `json:"source"`
+	Key           string          `json:"key"`
+	NotApplicable string          `json:"notApplicable,omitempty"`
 }
 
 type DeployInstruction struct {

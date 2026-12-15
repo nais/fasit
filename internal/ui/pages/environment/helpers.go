@@ -231,7 +231,7 @@ func loadFeaturePageData(ctx context.Context, tenantSlug, envName, featureName, 
 	merged := activeTab != "assignments"
 
 	if merged {
-		page.Feature.ConfigItems, err = loadFeatureConfigItems(ctx, feat, env.ID)
+		page.Feature.ConfigItems, err = loadFeatureConfigItems(ctx, feat, env.ID, env.Kind)
 		if err != nil {
 			return nil, err
 		}
@@ -260,7 +260,7 @@ func loadFeaturePageData(ctx context.Context, tenantSlug, envName, featureName, 
 	return page, nil
 }
 
-func loadFeatureConfigItems(ctx context.Context, feat *featurepkg.Feature, envID uuid.UUID) ([]FeatureConfigItem, error) {
+func loadFeatureConfigItems(ctx context.Context, feat *featurepkg.Feature, envID uuid.UUID, envKind envpkg.EnvironmentKind) ([]FeatureConfigItem, error) {
 	configs, err := featurepkg.GetEnvConfig(ctx, feat, envID)
 	if err != nil {
 		return nil, err
@@ -270,17 +270,23 @@ func loadFeatureConfigItems(ctx context.Context, feat *featurepkg.Feature, envID
 		if val.Config == nil && val.Computed == nil {
 			continue
 		}
+		ignored := featurepkg.ContainsKind(val.IgnoreKind, envKind)
 		found := false
-		if val.Config != nil {
+		// Stored rows for ignored keys are matched even for computed-only values,
+		// so they surface as inert instead of masquerading as orphaned.
+		if val.Config != nil || ignored {
 			for _, cfg := range configs {
 				if cfg.Key == key {
 					cfg.Value = &val
+					if ignored {
+						cfg.NotApplicable = string(envKind)
+					}
 					found = true
 					break
 				}
 			}
 		}
-		if !found {
+		if !found && !ignored {
 			value := val
 			configs = append(configs, &featurepkg.Configuration{
 				ID:      uuid.NewSHA1(uuid.Nil, []byte(feat.Name+"|"+key)),
@@ -331,6 +337,7 @@ func loadFeatureConfigItems(ctx context.Context, feat *featurepkg.Feature, envID
 			Value:       components.RawValueForDisplay(cfg.Content),
 			HasValue:    rawHasValue(cfg.Content),
 			IsOrphaned:  cfg.Value == nil,
+			NotApplicable: cfg.NotApplicable,
 			MappedCount: countTemplateRefs(feat.Values, cfg.Key),
 		}
 		if cfg.Value != nil {

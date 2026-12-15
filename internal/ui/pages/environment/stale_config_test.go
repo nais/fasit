@@ -97,7 +97,7 @@ func TestLoadFeatureConfigItems_StoredOverrideForComputedKeyIsOrphaned(t *testin
 	ctx := context.WithValue(context.Background(), featurepkg.QuerierKey, featuresql.Querier(fq))
 	ctx = context.WithValue(ctx, environmentpkg.QuerierKey, environmentsql.Querier(eq))
 
-	items, err := loadFeatureConfigItems(ctx, feat, envID)
+	items, err := loadFeatureConfigItems(ctx, feat, envID, environmentpkg.EnvironmentKindManagement)
 	if err != nil {
 		t.Fatalf("loadFeatureConfigItems: %v", err)
 	}
@@ -118,6 +118,66 @@ func TestLoadFeatureConfigItems_StoredOverrideForComputedKeyIsOrphaned(t *testin
 	}
 	if computed == nil || computed.Value != "europe-north1" || computed.Source != string(featurepkg.ConfigSourceHelm) {
 		t.Errorf("computed = %+v, want Value=europe-north1 Source=helm", computed)
+	}
+}
+
+func TestLoadFeatureConfigItems_IgnoreKind(t *testing.T) {
+	t.Parallel()
+
+	tenantID, envID, storedID := uuid.New(), uuid.New(), uuid.New()
+	kind := types.EnvironmentKind(environmentpkg.EnvironmentKindManagement)
+
+	feat := &featurepkg.Feature{
+		Name: "goons",
+		FeatureYAML: featurepkg.FeatureYAML{
+			Values: featurepkg.Values{
+				"tenantFlag":       {Config: &featurepkg.Config{Type: featurepkg.ConfigTypeString}, IgnoreKind: []environmentpkg.EnvironmentKind{environmentpkg.EnvironmentKindManagement}},
+				"storedTenantFlag": {Config: &featurepkg.Config{Type: featurepkg.ConfigTypeString}, IgnoreKind: []environmentpkg.EnvironmentKind{environmentpkg.EnvironmentKindManagement}},
+				"plainFlag":        {Config: &featurepkg.Config{Type: featurepkg.ConfigTypeString}},
+			},
+		},
+	}
+
+	fq := &staleFeatureQuerier{
+		envConfigs: []featuresql.ConfigurationsEnvironment{{
+			ID: storedID, Feature: feat.Name, Key: "storedTenantFlag",
+			Value: json.RawMessage(`"leftover"`), EnvironmentID: envID,
+		}},
+		mappingValues: []featuresql.ListMappingValuesForTenantRow{{ID: envID, Name: "management", Kind: kind, Values: json.RawMessage(`{}`)}},
+	}
+	eq := &staleEnvQuerier{
+		env:    environmentsql.Environment{ID: envID, Name: "management", Kind: kind, TenantID: tenantID},
+		tenant: environmentsql.Tenant{ID: tenantID, Name: "novari"},
+	}
+
+	ctx := context.WithValue(context.Background(), featurepkg.QuerierKey, featuresql.Querier(fq))
+	ctx = context.WithValue(ctx, environmentpkg.QuerierKey, environmentsql.Querier(eq))
+
+	items, err := loadFeatureConfigItems(ctx, feat, envID, environmentpkg.EnvironmentKindManagement)
+	if err != nil {
+		t.Fatalf("loadFeatureConfigItems: %v", err)
+	}
+
+	byKey := map[string]FeatureConfigItem{}
+	for _, item := range items {
+		byKey[item.Key] = item
+	}
+
+	if _, ok := byKey["tenantFlag"]; ok {
+		t.Errorf("tenantFlag: ignored without stored value, should be hidden, got %+v", byKey["tenantFlag"])
+	}
+	if _, ok := byKey["plainFlag"]; !ok {
+		t.Error("plainFlag: applicable key should be listed")
+	}
+	stored, ok := byKey["storedTenantFlag"]
+	if !ok {
+		t.Fatal("storedTenantFlag: stored value for ignored kind should be listed as inert")
+	}
+	if stored.NotApplicable != string(environmentpkg.EnvironmentKindManagement) || stored.IsOrphaned {
+		t.Errorf("storedTenantFlag = %+v, want NotApplicable=management, not orphaned", stored)
+	}
+	if stored.Value != "leftover" {
+		t.Errorf("storedTenantFlag value = %q, want leftover", stored.Value)
 	}
 }
 

@@ -24,6 +24,7 @@ type ConfigItem struct {
 	IsComputed     bool
 	IsConfigurable bool
 	IsOrphaned     bool
+	NotApplicable  string
 	Required       bool
 	// HasValue is false when the value is unset (absent or null), distinguishing
 	// it from an explicitly set empty string.

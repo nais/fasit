@@ -50,12 +50,13 @@ func ConfigCompareHandler() http.HandlerFunc {
 }
 
 type compareRow struct {
-	TenantName string
-	EnvName    string
-	Value      string
-	Source     string
-	IsSecret   bool
-	EnvHref    string
+	TenantName    string
+	EnvName       string
+	Value         string
+	Source        string
+	IsSecret      bool
+	EnvHref       string
+	NotApplicable bool
 }
 
 func compareKeyAcrossEnvs(ctx context.Context, feat *featurepkg.Feature, key string, envs []configCompareEnv) ([]compareRow, error) {
@@ -90,13 +91,23 @@ func compareKeyAcrossEnvs(ctx context.Context, feat *featurepkg.Feature, key str
 			return nil, fmt.Errorf("load feature for %s/%s: %w", env.TenantName, env.Name, err)
 		}
 		val := envFeature.Values[key]
+		ignored := featurepkg.ContainsKind(val.IgnoreKind, env.Kind)
+		stored, hasStored := envOverridesByEnv[env.ID]
+		if ignored && !hasStored {
+			continue
+		}
 		row := compareRow{
 			TenantName: env.TenantName,
 			EnvName:    env.Name,
 			IsSecret:   val.Config != nil && val.Config.Secret,
 			EnvHref:    "/features/" + feat.Name + "/envs/" + env.TenantName + "/" + env.Name + "/config#config-" + key,
 		}
-		if val.Computed != nil {
+		if ignored {
+			// Stored value for a kind the key is ignored on: inert, but shown so it can be cleaned up.
+			row.NotApplicable = true
+			row.Value = components.RawValueForDisplay(stored)
+			row.Source = "env config (ignored: " + string(env.Kind) + ")"
+		} else if val.Computed != nil {
 			rendered, rerr := featurepkg.HelmValues(ctx, envFeature, env.ID)
 			if rerr != nil {
 				row.Value = "(render error)"
@@ -163,23 +174,45 @@ func configCompareFragment(key string, feat *featurepkg.Feature, rows []compareR
 
 // configCompareRows builds the table body, applying consensus highlighting to
 // the Value and Source columns so the odd one out across environments is easy
-// to spot.
+// to spot. NotApplicable rows (stored but ignored for that env's kind) are
+// rendered muted and excluded from consensus — they are expected to differ.
 func configCompareRows(rows []compareRow) []g.Node {
-	valKeys := make([]string, len(rows))
-	srcKeys := make([]string, len(rows))
+	appIdx := make([]int, 0, len(rows))
+	valKeys := make([]string, 0, len(rows))
+	srcKeys := make([]string, 0, len(rows))
 	for i, row := range rows {
-		valKeys[i] = row.Value
-		srcKeys[i] = row.Source
+		if row.NotApplicable {
+			continue
+		}
+		appIdx = append(appIdx, i)
+		valKeys = append(valKeys, row.Value)
+		srcKeys = append(srcKeys, row.Source)
 	}
 	valEmph := components.ColumnConsensus(valKeys)
 	srcEmph := components.ColumnConsensus(srcKeys)
+	valEmphByRow := make(map[int]components.Emphasis, len(appIdx))
+	srcEmphByRow := make(map[int]components.Emphasis, len(appIdx))
+	for j, i := range appIdx {
+		valEmphByRow[i] = valEmph[j]
+		srcEmphByRow[i] = srcEmph[j]
+	}
 
 	body := make([]g.Node, len(rows))
 	for i, row := range rows {
+		envCell := h.Td(h.A(h.Href(row.EnvHref), h.Strong(g.Text(row.TenantName)), g.Text(" / "), g.Text(row.EnvName)))
+		if row.NotApplicable {
+			body[i] = h.Tr(
+				h.Class("config-row-stale"),
+				envCell,
+				h.Td(compareValueNode(i, row.Value)),
+				h.Td(h.Span(h.Class("source-label"), g.Text(row.Source))),
+			)
+			continue
+		}
 		body[i] = h.Tr(
-			h.Td(h.A(h.Href(row.EnvHref), h.Strong(g.Text(row.TenantName)), g.Text(" / "), g.Text(row.EnvName))),
-			h.Td(components.ConsensusCell(valEmph[i], compareValueNode(i, row.Value))),
-			h.Td(components.ConsensusCell(srcEmph[i], h.Span(h.Class("source-label"), g.Text(row.Source)))),
+			envCell,
+			h.Td(components.ConsensusCell(valEmphByRow[i], compareValueNode(i, row.Value))),
+			h.Td(components.ConsensusCell(srcEmphByRow[i], h.Span(h.Class("source-label"), g.Text(row.Source)))),
 		)
 	}
 	return body
@@ -233,6 +266,7 @@ type configCompareEnv struct {
 	ID         uuid.UUID
 	Name       string
 	TenantName string
+	Kind       envpkg.EnvironmentKind
 }
 
 func featureEnvironments(ctx context.Context, feat *featurepkg.Feature) ([]configCompareEnv, error) {
@@ -267,6 +301,7 @@ func featureEnvironments(ctx context.Context, feat *featurepkg.Feature) ([]confi
 					ID:         env.env.ID,
 					Name:       env.env.Name,
 					TenantName: env.tenantName,
+					Kind:       env.env.Kind,
 				})
 				seen[env.env.ID] = true
 			}
