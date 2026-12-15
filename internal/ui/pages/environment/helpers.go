@@ -331,14 +331,14 @@ func loadFeatureConfigItems(ctx context.Context, feat *featurepkg.Feature, envID
 	items := make([]FeatureConfigItem, 0, len(configs))
 	for _, cfg := range configs {
 		item := FeatureConfigItem{
-			ID:          cfg.ID.String(),
-			Key:         cfg.Key,
-			Source:      string(cfg.Source),
-			Value:       components.RawValueForDisplay(cfg.Content),
-			HasValue:    rawHasValue(cfg.Content),
-			IsOrphaned:  cfg.Value == nil,
+			ID:            cfg.ID.String(),
+			Key:           cfg.Key,
+			Source:        string(cfg.Source),
+			Value:         components.RawValueForDisplay(cfg.Content),
+			HasValue:      rawHasValue(cfg.Content),
+			IsOrphaned:    cfg.Value == nil,
 			NotApplicable: cfg.NotApplicable,
-			MappedCount: countTemplateRefs(feat.Values, cfg.Key),
+			MappedCount:   countTemplateRefs(feat.Values, cfg.Key),
 		}
 		if cfg.Value != nil {
 			item.DisplayName = cfg.Value.DisplayName

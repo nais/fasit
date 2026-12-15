@@ -117,7 +117,6 @@ func TestCompareKeyAcrossEnvsUsesAssignedVersion(t *testing.T) {
 	}
 
 	t.Run("configuration overrides still take precedence", func(t *testing.T) {
-
 		if _, err := featurepkg.CreateGlobalConfig(ctx, featurepkg.NewConfiguration{
 			Feature: "pgrator",
 			Key:     "image.tag",
