@@ -17,18 +17,25 @@ import (
 )
 
 type Client struct {
-	cfg *action.Configuration
+	cfg     *action.Configuration
+	listCfg *action.Configuration
 }
 
 func New(restConfig *rest.Config, namespace string, log *slog.Logger) *Client {
-	cfg := &action.Configuration{}
-
-	// Init cannot error, it will panic if something goes wrong
-	_ = cfg.Init(&K8sClient{Cfg: restConfig}, namespace, "", func(format string, v ...any) {
-		log.Debug(fmt.Sprintf(format, v...))
-	})
+	newCfg := func(namespace string) *action.Configuration {
+		cfg := &action.Configuration{}
+		// Init cannot error, it will panic if something goes wrong
+		_ = cfg.Init(&K8sClient{Cfg: restConfig}, namespace, "", func(format string, v ...any) {
+			log.Debug(fmt.Sprintf(format, v...))
+		})
+		return cfg
+	}
 	return &Client{
-		cfg: cfg,
+		cfg: newCfg(namespace),
+		// Release storage is scoped to the namespace given at Init; an empty
+		// namespace lists releases across all namespaces. (List.AllNamespaces
+		// exists but is never read by helm v3.)
+		listCfg: newCfg(""),
 	}
 }
 
@@ -55,7 +62,7 @@ func (c *Client) Pull(version, chartRef string) error {
 }
 
 func (c *Client) List() ([]*release.Release, error) {
-	return action.NewList(c.cfg).Run()
+	return action.NewList(c.listCfg).Run()
 }
 
 type K8sClient struct {
