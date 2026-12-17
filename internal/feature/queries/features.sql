@@ -20,6 +20,21 @@ SELECT
 		WHERE
 			name = @name);
 
+-- name: ListChartVersionsFromFeatureData :many
+SELECT
+	fd.version
+FROM
+	feature_data fd
+	LEFT JOIN feature_assignments fa ON fa.feature_name = fd.name
+		AND fa.version = fd.version
+WHERE
+	fd.chart = @chart
+GROUP BY
+	fd.version
+ORDER BY
+	MAX(fa.created) DESC NULLS LAST,
+	fd.version DESC;
+
 -- name: CreateFeatureData :exec
 INSERT INTO feature_data(
 	name,

@@ -36,6 +36,8 @@ type AssignmentEnvStatus struct {
 	FeatureAssignmentID   string
 	AssignmentVersion     string
 	AssignmentDescription string
+	AssignmentCreated     time.Time
+	AssignmentExpiresAt   *time.Time
 	ChartDescription      string
 	ReleaseVersion        string
 	TargetLabels          map[string]string
@@ -80,6 +82,8 @@ type card struct {
 	FeatureAssignmentID string
 	Creator             string
 	Description         string
+	Created             time.Time
+	ExpiresAt           *time.Time
 	Environments        []AssignmentEnvStatus
 }
 
@@ -288,6 +292,8 @@ func groupByAssignmentCards(envs []AssignmentEnvStatus, featureName string, crea
 				FeatureAssignmentID: env.FeatureAssignmentID,
 				Creator:             creators[env.FeatureAssignmentID],
 				Description:         env.AssignmentDescription,
+				Created:             env.AssignmentCreated,
+				ExpiresAt:           env.AssignmentExpiresAt,
 			}
 			order = append(order, env.FeatureAssignmentID)
 		}
@@ -330,9 +336,19 @@ func cardGrid(cards []card, featureName, chart string, prefs ViewPrefs, fallback
 const assignmentVersionListLimit = 10
 
 func renderCard(c card, featureName, chart string, prefs ViewPrefs, fallbackVersion string, versions []string) g.Node {
+	// Temporary (TTL) assignments are excluded from the old/new distinction:
+	// they are transient by definition, so only permanent assignments behind
+	// the latest chart version are marked outdated.
+	latestVersion := ""
+	if len(versions) > 0 {
+		latestVersion = versions[0]
+	}
+	outdated := c.ExpiresAt == nil && latestVersion != "" && c.Title != latestVersion
+
 	head := h.Div(
 		h.Class("assignment-row-head"),
 		h.Span(h.Class("card-group-title"), g.Text(c.Title)),
+		g.If(outdated, h.Span(h.Class("badge"), h.Title("Latest chart version: "+latestVersion), g.Text("outdated"))),
 		flowArrow(),
 		h.Span(h.Class("feature-card-labels"), components.LabelPills(c.Labels)),
 	)
@@ -412,15 +428,37 @@ func renderCard(c card, featureName, chart string, prefs ViewPrefs, fallbackVers
 	if !view.IsWorkflowActor(c.Creator) {
 		rowClass += " assignment-non-workflow"
 	}
+	if outdated {
+		rowClass += " assignment-outdated"
+	}
 	return h.Div(
 		h.Class(rowClass),
 		h.Div(
 			h.Class("assignment-row-main"),
 			main,
-			h.Div(h.Class("assignment-creator"), g.Text("Created by "), view.AssignmentCreatorNode(c.Creator)),
+			h.Div(
+				h.Class("assignment-creator"),
+				g.Text("Created by "),
+				view.AssignmentCreatorNode(c.Creator),
+				g.If(!c.Created.IsZero(), h.Span(h.Title(view.FormatTime(c.Created)), g.Text(" · "+view.RelativeTime(c.Created)))),
+				g.If(c.ExpiresAt != nil, expiryNode(c.ExpiresAt)),
+			),
 		),
 		actions,
 	)
+}
+
+// expiryNode renders the remaining lifetime of a temporary assignment,
+// escalating to a warning colour during the final hour.
+func expiryNode(expiresAt *time.Time) g.Node {
+	if expiresAt == nil {
+		return nil
+	}
+	class := "assignment-expiry"
+	if time.Until(*expiresAt) < time.Hour {
+		class += " status-warning"
+	}
+	return h.Span(h.Class(class), h.Title(view.FormatTime(*expiresAt)), g.Text(" · expires "+view.RelativeFuture(*expiresAt)))
 }
 
 func flowArrow() g.Node {
@@ -683,6 +721,9 @@ func newFeatureAssignmentPopover(data *DetailPage) g.Node {
 			),
 			h.Label(g.Text("Description (optional)")),
 			h.Input(h.Type("text"), h.Name("description"), h.Placeholder("e.g. Rollback to stable")),
+			h.Label(g.Text("TTL (optional)")),
+			h.Input(h.Type("text"), h.Name("ttl"), h.Placeholder("e.g. 24h")),
+			h.P(h.Class("form-hint"), g.Text("Automatically remove the assignment after this duration. Empty means it never expires.")),
 			h.FieldSet(
 				h.Class("assignment-label-builder"), g.Attr("data-label-builder", ""),
 				h.Legend(g.Text("Target labels")),
@@ -871,6 +912,8 @@ func featureAssignmentEnvStatuses(ctx context.Context, feature *featurepkg.Featu
 				EnvReconcileDisabled: !env.env.Reconcile,
 				FeatureAssignmentID:  fa.ID.String(),
 				AssignmentVersion:    fa.Feature.Version,
+				AssignmentCreated:    fa.Created,
+				AssignmentExpiresAt:  fa.ExpiresAt,
 				ChartDescription:     fa.Feature.Description,
 				TargetLabels:         fa.TargetLabels,
 			}

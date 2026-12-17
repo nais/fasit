@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nais/fasit/internal/environment"
 	"github.com/nais/fasit/internal/feature"
 	"github.com/nais/fasit/internal/featureassignment/featureassignmentsql"
@@ -18,6 +19,7 @@ type CreateFeatureAssignment struct {
 	Description *string
 	Commit      *model.GitHubCommit
 	Target      environment.Labels
+	ExpiresAt   *time.Time
 }
 
 type FeatureAssignment struct {
@@ -27,6 +29,7 @@ type FeatureAssignment struct {
 	GHRef       []byte           `json:"ghRef,omitempty"`
 	Created     time.Time        `json:"created"`
 	Active      bool             `json:"active"`
+	ExpiresAt   *time.Time       `json:"expiresAt,omitempty"`
 
 	TargetLabels    environment.Labels `json:"-"`
 	FeatureDisabled bool               `json:"-"`
@@ -100,8 +103,23 @@ func featureAssignmentFromSQL(d featureassignmentsql.FeatureAssignment, fd featu
 		GHRef:        d.GhRef,
 		Created:      d.Created,
 		Active:       d.Active,
+		ExpiresAt:    timestamptzPtr(d.ExpiresAt),
 		TargetLabels: environment.Labels(d.Target),
 	}, nil
+}
+
+func timestamptzPtr(ts pgtype.Timestamptz) *time.Time {
+	if !ts.Valid {
+		return nil
+	}
+	return &ts.Time
+}
+
+func timestamptz(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: *t, Valid: true}
 }
 
 func featureAssignmentsFromRows(rows []featureassignmentsql.ListFeatureAssignmentsForEnvironmentRow) ([]*FeatureAssignment, error) {

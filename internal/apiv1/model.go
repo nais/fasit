@@ -67,6 +67,7 @@ type Assignment struct {
 	Target      map[string]string `json:"target"`
 	Description *string           `json:"description,omitempty"`
 	Created     time.Time         `json:"created"`
+	ExpiresAt   *time.Time        `json:"expires_at,omitempty"`
 }
 
 type AssignmentDetail struct {
@@ -81,6 +82,7 @@ type CreateAssignmentRequest struct {
 	Description string              `json:"description"`
 	Ref         *model.GitHubCommit `json:"ref"`
 	Target      environment.Labels  `json:"target"`
+	TTL         string              `json:"ttl"`
 }
 
 type CreateAssignmentResponse struct {

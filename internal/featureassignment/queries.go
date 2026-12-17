@@ -41,7 +41,7 @@ func Create(ctx context.Context, in CreateFeatureAssignment) (uuid.UUID, string,
 		return uuid.Nil, "", fmt.Errorf("no source url found in Chart.yaml")
 	}
 
-	id, err := createFeatureAssignment(ctx, feat, in.Description, in.Commit, in.Target)
+	id, err := createFeatureAssignment(ctx, feat, in.Description, in.Commit, in.Target, in.ExpiresAt)
 	if err != nil {
 		return uuid.Nil, "", err
 	}
@@ -270,7 +270,7 @@ func mostSpecificPerFeature(deps []*FeatureAssignment) []*FeatureAssignment {
 	return ret
 }
 
-func createFeatureAssignment(ctx context.Context, feat *featurepkg.Feature, description *string, githubRef *model.GitHubCommit, target environment.Labels) (uuid.UUID, error) {
+func createFeatureAssignment(ctx context.Context, feat *featurepkg.Feature, description *string, githubRef *model.GitHubCommit, target environment.Labels, expiresAt *time.Time) (uuid.UUID, error) {
 	details, err := featurepkg.ParseTemplateDetails(feat.Values)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("unable to parse feature template details: %w", err)
@@ -309,6 +309,7 @@ func createFeatureAssignment(ctx context.Context, feat *featurepkg.Feature, desc
 			GhRef:       ghRef,
 			Target:      types.EnvironmentLabels(target),
 			Description: description,
+			ExpiresAt:   timestamptz(expiresAt),
 		})
 		if err != nil {
 			return fmt.Errorf("unable to create feature assignment: %w", err)

@@ -55,6 +55,27 @@ func formatUnit(n int, unit string) string {
 	return strconv.Itoa(n) + unit + " ago"
 }
 
+// RelativeFuture formats a future time compactly ("in 3h"). Past times yield
+// "now", zero times "".
+func RelativeFuture(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	d := time.Until(t)
+	switch {
+	case d <= 0:
+		return "now"
+	case d < time.Minute:
+		return "in <1m"
+	case d < time.Hour:
+		return "in " + strconv.Itoa(int(d/time.Minute)) + "m"
+	case d < 48*time.Hour:
+		return "in " + strconv.Itoa(int(d/time.Hour)) + "h"
+	default:
+		return "in " + strconv.Itoa(int(d/(24*time.Hour))) + "d"
+	}
+}
+
 // TimeCell renders a table cell (<td>) displaying a relative time string with
 // the full timestamp as a tooltip. A data-sort-value attribute carries the
 // UTC RFC3339 timestamp so sortable tables sort chronologically rather than

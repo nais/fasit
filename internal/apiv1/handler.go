@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nais/fasit/internal/apiv1/sqlgen"
 	"github.com/nais/fasit/internal/auth"
 	"github.com/nais/fasit/internal/database/types"
@@ -376,6 +377,7 @@ func assignmentsFromRows(rows []sqlgen.ListActiveAssignmentsRow) []Assignment {
 			Target:      target,
 			Description: row.Description,
 			Created:     row.Created,
+			ExpiresAt:   timestamptzPtr(row.ExpiresAt),
 		})
 	}
 	return assignments
@@ -426,6 +428,7 @@ func (h *Handler) GetAssignment(w http.ResponseWriter, r *http.Request) {
 			Target:      target,
 			Description: row.Description,
 			Created:     row.Created,
+			ExpiresAt:   timestamptzPtr(row.ExpiresAt),
 		},
 		Active: row.Active,
 		State:  state,
@@ -459,6 +462,12 @@ func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	expiresAt, err := parseTTL(body.TTL)
+	if err != nil {
+		h.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
 	// Use a bounded derivative of programContext rather than r.Context() so
 	// chart download and assignment creation are not aborted if the caller disconnects.
 	ctx, cancel := context.WithTimeout(h.programContext, createAssignmentTimeout)
@@ -476,6 +485,7 @@ func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
 		Description: &body.Description,
 		Commit:      body.Ref,
 		Target:      target,
+		ExpiresAt:   expiresAt,
 	})
 	if err != nil {
 		h.log.With("err", err).Error("create assignment")
@@ -493,6 +503,28 @@ func (h *Handler) CreateAssignment(w http.ResponseWriter, r *http.Request) {
 	})
 
 	reconciler.TriggerReconcile()
+}
+
+// timestamptzPtr converts a nullable database timestamp to a *time.Time.
+func timestamptzPtr(ts pgtype.Timestamptz) *time.Time {
+	if !ts.Valid {
+		return nil
+	}
+	return &ts.Time
+}
+
+// parseTTL converts an optional Go duration string (e.g. "24h") into an
+// absolute expiry time. An empty string means the assignment never expires.
+func parseTTL(ttl string) (*time.Time, error) {
+	if ttl == "" {
+		return nil, nil
+	}
+	d, err := time.ParseDuration(ttl)
+	if err != nil || d <= 0 {
+		return nil, fmt.Errorf("invalid ttl %q: must be a positive Go duration (e.g. \"24h\")", ttl)
+	}
+	t := time.Now().Add(d)
+	return &t, nil
 }
 
 func (h *Handler) writeJSON(w http.ResponseWriter, status int, v any) {

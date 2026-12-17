@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nais/fasit/internal/database/types"
 )
 
@@ -18,6 +19,7 @@ type FeatureAssignment struct {
 	GhRef       []byte
 	Description *string
 	Active      bool
+	ExpiresAt   pgtype.Timestamptz
 }
 
 type FeatureDatum struct {

@@ -184,6 +184,9 @@ func assignmentDetailPageContent(data *DetailPage) g.Node {
 		metaRow("Created", assignmentTimeWithTitle(d.Created)),
 		metaRow("Created by", view.AssignmentCreatorNode(data.AssignmentCreator)),
 	}
+	if d.ExpiresAt != nil {
+		meta = append(meta, metaRow("Expires", h.Span(h.Title(view.FormatTime(*d.ExpiresAt)), g.Text(view.RelativeFuture(*d.ExpiresAt)))))
+	}
 	if d.Description != nil && *d.Description != "" {
 		meta = append(meta, metaRow("Description", g.Text(*d.Description)))
 	}

@@ -41,6 +41,13 @@ func querier(ctx context.Context) featuresql.Querier {
 	return q
 }
 
+// ListVersionsForChart returns the known versions for a chart from
+// feature_data, most recently assigned first. Used as a local-development
+// stand-in for listing tags from an OCI registry.
+func ListVersionsForChart(ctx context.Context, chart string) ([]string, error) {
+	return querier(ctx).ListChartVersionsFromFeatureData(ctx, chart)
+}
+
 func helmValues(ctx context.Context, f *Feature, envID uuid.UUID) (map[string]any, error) {
 	data, err := fetchHelmRenderData(ctx, f, envID)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/nais/fasit/internal/environment"
@@ -27,6 +28,7 @@ type assignmentInput struct {
 	Values           feature.Values
 	Defaults         map[string]any
 	Description      string
+	TTL              time.Duration
 }
 
 type assignments []assignmentInput
@@ -70,6 +72,15 @@ func (s *Seeder) AddAssignmentWithValues(name, version string, target environmen
 	return s
 }
 
+// WithTTL sets a time-to-live on the most recently added assignment; the
+// assignment expires that long after it is seeded.
+func (s *Seeder) WithTTL(ttl time.Duration) *Seeder {
+	if len(s.assignments) > 0 {
+		s.assignments[len(s.assignments)-1].TTL = ttl
+	}
+	return s
+}
+
 func (s *Seeder) Seed(ctx context.Context) ([]uuid.UUID, error) {
 	ids := make([]uuid.UUID, 0, len(s.assignments))
 	for _, d := range s.assignments {
@@ -98,12 +109,18 @@ func (s *Seeder) CreateAssignmentWithValues(ctx context.Context, name, version s
 }
 
 func (s *Seeder) create(ctx context.Context, d assignmentInput) (uuid.UUID, error) {
+	var expiresAt *time.Time
+	if d.TTL > 0 {
+		t := time.Now().Add(d.TTL)
+		expiresAt = &t
+	}
 	id, _, err := featureassignment.Create(ctx, featureassignment.CreateFeatureAssignment{
 		Chart:       "oci://" + d.FeatureName,
 		Version:     d.Version,
 		Description: new("Setup local environment assignment"),
 		Commit:      fakeGitHubCommit(d.FeatureName, d.Version),
 		Target:      d.Target,
+		ExpiresAt:   expiresAt,
 	})
 
 	return id, err

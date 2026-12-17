@@ -174,6 +174,10 @@ func (f *fakeQuerier) LatestFeatureData(context.Context, string) (featuresql.Lat
 	panic("not implemented")
 }
 
+func (f *fakeQuerier) ListChartVersionsFromFeatureData(context.Context, string) ([]string, error) {
+	panic("not implemented")
+}
+
 func (f *fakeQuerier) ListMappingValuesForTenant(context.Context, featuresql.ListMappingValuesForTenantParams) ([]featuresql.ListMappingValuesForTenantRow, error) {
 	panic("not implemented")
 }

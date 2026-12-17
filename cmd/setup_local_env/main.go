@@ -270,8 +270,8 @@ func main() {
 		"app-gateway": {"ingress-controller"},
 	}
 
-	addAssignment := func(name, version string, target environment.Labels, kinds []environment.EnvironmentKind) {
-		seeder.AddAssignmentWithValues(name, version, target, kinds, featureValues[name], featureDefaults[name], featureDescriptions[name], featureDependencies[name]...)
+	addAssignment := func(name, version string, target environment.Labels, kinds []environment.EnvironmentKind) *featureassignmenttest.Seeder {
+		return seeder.AddAssignmentWithValues(name, version, target, kinds, featureValues[name], featureDefaults[name], featureDescriptions[name], featureDependencies[name]...)
 	}
 
 	// Seed older versions first so version history and superseding are visible.
@@ -283,7 +283,13 @@ func main() {
 	addAssignment("ingress-controller", newVersion(), environment.Labels{"kind": "tenant", "tenant": "acme", "name": "dev"}, tenantOnly)
 	addAssignment("policy-engine", newVersion(), environment.Labels{}, allKinds)
 	addAssignment("app-gateway", newVersion(), environment.Labels{"kind": "tenant"}, tenantOnly)
-	addAssignment("metrics-collector", newVersion(), environment.Labels{"kind": "tenant", "tier": "prod"}, tenantOnly)
+	metricsVersion := newVersion()
+	addAssignment("metrics-collector", metricsVersion, environment.Labels{"kind": "tenant", "tier": "prod"}, tenantOnly)
+
+	// Temporary assignment on the same version: demonstrates TTL expiry without
+	// introducing a newer chart version.
+	addAssignment("metrics-collector", metricsVersion, environment.Labels{"kind": "tenant", "tier": "dev"}, tenantOnly).
+		WithTTL(24 * time.Hour)
 
 	// Decommissioned feature: seeded then deactivated below so it remains in
 	// the features table with 0 active assignments and orphaned releases.

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/nais/fasit/internal/environment"
@@ -29,6 +30,17 @@ func CreateHandler() http.HandlerFunc {
 		var assignmentDescription *string
 		if description != "" {
 			assignmentDescription = &description
+		}
+
+		var expiresAt *time.Time
+		if raw := strings.TrimSpace(r.FormValue("ttl")); raw != "" {
+			ttl, err := time.ParseDuration(raw)
+			if err != nil || ttl <= 0 {
+				http.Error(w, "invalid ttl: must be a positive Go duration (e.g. \"24h\")", http.StatusBadRequest)
+				return
+			}
+			t := time.Now().Add(ttl)
+			expiresAt = &t
 		}
 
 		target := environment.Labels{}
@@ -66,6 +78,7 @@ func CreateHandler() http.HandlerFunc {
 			Version:     version,
 			Description: assignmentDescription,
 			Target:      target,
+			ExpiresAt:   expiresAt,
 		})
 		if err != nil {
 			http.Error(w, "Failed to create assignment: "+err.Error(), http.StatusInternalServerError)

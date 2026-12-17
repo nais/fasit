@@ -52,15 +52,29 @@ INSERT INTO feature_assignments(
 	version,
 	target,
 	gh_ref,
-	description)
+	description,
+	expires_at)
 VALUES (
 	@feature_name::TEXT,
 	@version,
 	@target,
 	@gh_ref,
-	@description)
+	@description,
+	@expires_at)
 RETURNING
 	*;
+
+-- name: ListExpiredFeatureAssignments :many
+SELECT
+	id
+FROM
+	feature_assignments
+WHERE
+	active = TRUE
+	AND expires_at IS NOT NULL
+	AND expires_at < now()
+ORDER BY
+	expires_at;
 
 -- name: DeactivateFeatureAssignment :exec
 UPDATE

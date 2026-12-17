@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nais/fasit/internal/database/types"
 )
 
@@ -16,15 +17,17 @@ INSERT INTO feature_assignments(
 	version,
 	target,
 	gh_ref,
-	description)
+	description,
+	expires_at)
 VALUES (
 	$1::TEXT,
 	$2,
 	$3,
 	$4,
-	$5)
+	$5,
+	$6)
 RETURNING
-	id, feature_name, version, target, created, gh_ref, description, active
+	id, feature_name, version, target, created, gh_ref, description, active, expires_at
 `
 
 type CreateFeatureAssignmentParams struct {
@@ -33,6 +36,7 @@ type CreateFeatureAssignmentParams struct {
 	Target      types.EnvironmentLabels
 	GhRef       []byte
 	Description *string
+	ExpiresAt   pgtype.Timestamptz
 }
 
 func (q *Queries) CreateFeatureAssignment(ctx context.Context, arg CreateFeatureAssignmentParams) (FeatureAssignment, error) {
@@ -42,6 +46,7 @@ func (q *Queries) CreateFeatureAssignment(ctx context.Context, arg CreateFeature
 		arg.Target,
 		arg.GhRef,
 		arg.Description,
+		arg.ExpiresAt,
 	)
 	var i FeatureAssignment
 	err := row.Scan(
@@ -53,6 +58,7 @@ func (q *Queries) CreateFeatureAssignment(ctx context.Context, arg CreateFeature
 		&i.GhRef,
 		&i.Description,
 		&i.Active,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
@@ -115,7 +121,7 @@ func (q *Queries) DeactivateFeatureAssignmentsByFeatureAndTarget(ctx context.Con
 
 const getFeatureAssignment = `-- name: GetFeatureAssignment :one
 SELECT
-	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active,
+	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active, d.expires_at,
 	fd.name, fd.version, fd.chart, fd.description, fd.source, fd.kinds, fd.dependencies, fd.values, fd.default_values, fd.timeout, fd.tpl_details
 FROM
 	feature_assignments d
@@ -142,6 +148,7 @@ func (q *Queries) GetFeatureAssignment(ctx context.Context, id uuid.UUID) (GetFe
 		&i.FeatureAssignment.GhRef,
 		&i.FeatureAssignment.Description,
 		&i.FeatureAssignment.Active,
+		&i.FeatureAssignment.ExpiresAt,
 		&i.FeatureDatum.Name,
 		&i.FeatureDatum.Version,
 		&i.FeatureDatum.Chart,
@@ -159,7 +166,7 @@ func (q *Queries) GetFeatureAssignment(ctx context.Context, id uuid.UUID) (GetFe
 
 const listAllFeatureAssignments = `-- name: ListAllFeatureAssignments :many
 SELECT
-	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active,
+	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active, d.expires_at,
 	fd.name, fd.version, fd.chart, fd.description, fd.source, fd.kinds, fd.dependencies, fd.values, fd.default_values, fd.timeout, fd.tpl_details
 FROM
 	feature_assignments d
@@ -201,6 +208,7 @@ func (q *Queries) ListAllFeatureAssignments(ctx context.Context) ([]ListAllFeatu
 			&i.FeatureAssignment.GhRef,
 			&i.FeatureAssignment.Description,
 			&i.FeatureAssignment.Active,
+			&i.FeatureAssignment.ExpiresAt,
 			&i.FeatureDatum.Name,
 			&i.FeatureDatum.Version,
 			&i.FeatureDatum.Chart,
@@ -225,7 +233,7 @@ func (q *Queries) ListAllFeatureAssignments(ctx context.Context) ([]ListAllFeatu
 
 const listAllFeatureAssignmentsByFeature = `-- name: ListAllFeatureAssignmentsByFeature :many
 SELECT
-	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active,
+	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active, d.expires_at,
 	fd.name, fd.version, fd.chart, fd.description, fd.source, fd.kinds, fd.dependencies, fd.values, fd.default_values, fd.timeout, fd.tpl_details
 FROM
 	feature_assignments d
@@ -261,6 +269,7 @@ func (q *Queries) ListAllFeatureAssignmentsByFeature(ctx context.Context, featur
 			&i.FeatureAssignment.GhRef,
 			&i.FeatureAssignment.Description,
 			&i.FeatureAssignment.Active,
+			&i.FeatureAssignment.ExpiresAt,
 			&i.FeatureDatum.Name,
 			&i.FeatureDatum.Version,
 			&i.FeatureDatum.Chart,
@@ -283,9 +292,42 @@ func (q *Queries) ListAllFeatureAssignmentsByFeature(ctx context.Context, featur
 	return items, nil
 }
 
+const listExpiredFeatureAssignments = `-- name: ListExpiredFeatureAssignments :many
+SELECT
+	id
+FROM
+	feature_assignments
+WHERE
+	active = TRUE
+	AND expires_at IS NOT NULL
+	AND expires_at < now()
+ORDER BY
+	expires_at
+`
+
+func (q *Queries) ListExpiredFeatureAssignments(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listExpiredFeatureAssignments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeatureAssignmentsByFeature = `-- name: ListFeatureAssignmentsByFeature :many
 SELECT
-	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active,
+	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active, d.expires_at,
 	fd.name, fd.version, fd.chart, fd.description, fd.source, fd.kinds, fd.dependencies, fd.values, fd.default_values, fd.timeout, fd.tpl_details
 FROM
 	feature_assignments d
@@ -321,6 +363,7 @@ func (q *Queries) ListFeatureAssignmentsByFeature(ctx context.Context, featureNa
 			&i.FeatureAssignment.GhRef,
 			&i.FeatureAssignment.Description,
 			&i.FeatureAssignment.Active,
+			&i.FeatureAssignment.ExpiresAt,
 			&i.FeatureDatum.Name,
 			&i.FeatureDatum.Version,
 			&i.FeatureDatum.Chart,
@@ -345,7 +388,7 @@ func (q *Queries) ListFeatureAssignmentsByFeature(ctx context.Context, featureNa
 
 const listFeatureAssignmentsForEnvironment = `-- name: ListFeatureAssignmentsForEnvironment :many
 SELECT DISTINCT ON (d.feature_name, d.target)
-	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active,
+	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active, d.expires_at,
 	fd.name, fd.version, fd.chart, fd.description, fd.source, fd.kinds, fd.dependencies, fd.values, fd.default_values, fd.timeout, fd.tpl_details,
 (df.feature IS NOT NULL)::BOOL AS disabled
 FROM
@@ -388,6 +431,7 @@ func (q *Queries) ListFeatureAssignmentsForEnvironment(ctx context.Context, envi
 			&i.FeatureAssignment.GhRef,
 			&i.FeatureAssignment.Description,
 			&i.FeatureAssignment.Active,
+			&i.FeatureAssignment.ExpiresAt,
 			&i.FeatureDatum.Name,
 			&i.FeatureDatum.Version,
 			&i.FeatureDatum.Chart,
@@ -413,7 +457,7 @@ func (q *Queries) ListFeatureAssignmentsForEnvironment(ctx context.Context, envi
 
 const listFeatureAssignmentsForFeatureInEnvironment = `-- name: ListFeatureAssignmentsForFeatureInEnvironment :many
 SELECT DISTINCT ON (d.feature_name, d.target)
-	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active,
+	d.id, d.feature_name, d.version, d.target, d.created, d.gh_ref, d.description, d.active, d.expires_at,
 	fd.name, fd.version, fd.chart, fd.description, fd.source, fd.kinds, fd.dependencies, fd.values, fd.default_values, fd.timeout, fd.tpl_details
 FROM
 	feature_assignments d
@@ -458,6 +502,7 @@ func (q *Queries) ListFeatureAssignmentsForFeatureInEnvironment(ctx context.Cont
 			&i.FeatureAssignment.GhRef,
 			&i.FeatureAssignment.Description,
 			&i.FeatureAssignment.Active,
+			&i.FeatureAssignment.ExpiresAt,
 			&i.FeatureDatum.Name,
 			&i.FeatureDatum.Version,
 			&i.FeatureDatum.Chart,

@@ -44,6 +44,8 @@ sql:
             go_type: "github.com/nais/fasit/internal/database/types.EnvironmentLabels"
           - column: "feature_assignments.target"
             go_type: "github.com/nais/fasit/internal/database/types.EnvironmentLabels"
+          - column: "feature_assignments.expires_at"
+            go_type: "github.com/jackc/pgx/v5/pgtype.Timestamptz"
   - name: "UI SQL"
     !!merge <<: *default_domain
     queries: "internal/ui/uidata/queries"

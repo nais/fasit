@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/nais/fasit/internal/database/types"
 )
 
@@ -19,6 +20,7 @@ SELECT
 	target,
 	description,
 	created,
+	expires_at,
 	active
 FROM
 	feature_assignments
@@ -33,6 +35,7 @@ type GetAssignmentRow struct {
 	Target      types.EnvironmentLabels
 	Description *string
 	Created     time.Time
+	ExpiresAt   pgtype.Timestamptz
 	Active      bool
 }
 
@@ -46,6 +49,7 @@ func (q *Queries) GetAssignment(ctx context.Context, id uuid.UUID) (GetAssignmen
 		&i.Target,
 		&i.Description,
 		&i.Created,
+		&i.ExpiresAt,
 		&i.Active,
 	)
 	return i, err
@@ -101,7 +105,8 @@ SELECT
 	version,
 	target,
 	description,
-	created
+	created,
+	expires_at
 FROM
 	feature_assignments
 WHERE
@@ -120,6 +125,7 @@ type ListActiveAssignmentsRow struct {
 	Target      types.EnvironmentLabels
 	Description *string
 	Created     time.Time
+	ExpiresAt   pgtype.Timestamptz
 }
 
 func (q *Queries) ListActiveAssignments(ctx context.Context, featureName *string) ([]ListActiveAssignmentsRow, error) {
@@ -138,6 +144,7 @@ func (q *Queries) ListActiveAssignments(ctx context.Context, featureName *string
 			&i.Target,
 			&i.Description,
 			&i.Created,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}

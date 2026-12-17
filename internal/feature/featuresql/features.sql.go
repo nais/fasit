@@ -262,6 +262,42 @@ func (q *Queries) LatestFeatureData(ctx context.Context, featureName string) (La
 	return i, err
 }
 
+const listChartVersionsFromFeatureData = `-- name: ListChartVersionsFromFeatureData :many
+SELECT
+	fd.version
+FROM
+	feature_data fd
+	LEFT JOIN feature_assignments fa ON fa.feature_name = fd.name
+		AND fa.version = fd.version
+WHERE
+	fd.chart = $1
+GROUP BY
+	fd.version
+ORDER BY
+	MAX(fa.created) DESC NULLS LAST,
+	fd.version DESC
+`
+
+func (q *Queries) ListChartVersionsFromFeatureData(ctx context.Context, chart string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listChartVersionsFromFeatureData, chart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var version string
+		if err := rows.Scan(&version); err != nil {
+			return nil, err
+		}
+		items = append(items, version)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockFeatureForUpdate = `-- name: LockFeatureForUpdate :one
 SELECT
 	name

@@ -113,7 +113,8 @@ SELECT
 	version,
 	target,
 	description,
-	created
+	created,
+	expires_at
 FROM
 	feature_assignments
 WHERE
@@ -132,6 +133,7 @@ SELECT
 	target,
 	description,
 	created,
+	expires_at,
 	active
 FROM
 	feature_assignments

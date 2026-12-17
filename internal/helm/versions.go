@@ -22,9 +22,13 @@ const (
 )
 
 // ListChartVersions returns all tags for an OCI chart, newest upload first.
-// Upload time comes from the registry's tags/list manifest metadata (a GCR/GAR
-// extension); tags without a known upload time sort last, newest tag name first.
-func ListChartVersions(ctx context.Context, chartRef string) ([]string, error) {
+// It is a variable so local development can substitute a database-backed fake.
+var ListChartVersions = listChartVersions
+
+// listChartVersions fetches tags from the registry. Upload time comes from the
+// registry's tags/list manifest metadata (a GCR/GAR extension); tags without a
+// known upload time sort last, newest tag name first.
+func listChartVersions(ctx context.Context, chartRef string) ([]string, error) {
 	authClient := &auth.Client{Client: &http.Client{Timeout: registryHTTPTimeout}}
 	if isGoogleArtifactRegistry(chartRef) {
 		credentials, err := google.FindDefaultCredentials(ctx, cloudPlatformScope)

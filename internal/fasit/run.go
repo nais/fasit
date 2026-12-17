@@ -22,6 +22,8 @@ import (
 	"github.com/nais/fasit/internal/fakeagent"
 	"github.com/nais/fasit/internal/fasitd"
 	"github.com/nais/fasit/internal/feature"
+	"github.com/nais/fasit/internal/featureassignment"
+	"github.com/nais/fasit/internal/helm"
 	"github.com/nais/fasit/internal/ioconvenience"
 	"github.com/nais/fasit/internal/message"
 	"github.com/nais/fasit/internal/reconciler"
@@ -97,6 +99,10 @@ func Run(ctx context.Context) error {
 
 	go rec.TimeoutPendingDeploys(ctx, log)
 
+	if cfg.AssignmentExpiryInterval > 0 {
+		go featureassignment.RunExpiry(ctx, log.With("component", "assignment-expiry"), cfg.AssignmentExpiryInterval, reconciler.TriggerReconcile)
+	}
+
 	var (
 		newPublisher   reconciler.NewPublisher
 		receiverClient reconciler.ReceiverClient
@@ -104,6 +110,7 @@ func Run(ctx context.Context) error {
 	)
 	if cfg.LocalFakeNaisd {
 		log.Warn("FASIT_FAKE_NAISD enabled: using in-process fake naisd, no Pub/Sub")
+		helm.ListChartVersions = feature.ListVersionsForChart
 		fakeAgent = fakeagent.New(log.With("component", "fake-naisd"), fakeagent.Options{
 			FailingEnvs:    cfg.FakeNaisdFailingEnvs,
 			UnhealthyEnvs:  cfg.FakeNaisdUnhealthyEnvs,
