@@ -2217,12 +2217,6 @@ a:hover .status-badge {
 .assignment-row.assignment-non-workflow {
   border-left: 3px solid var(--status-warning);
 }
-.assignment-row.assignment-outdated {
-  border-left: 3px solid var(--status-disabled);
-}
-.assignment-row.assignment-outdated .card-group-title {
-  color: var(--text-muted);
-}
 tr.assignment-non-workflow td:first-child {
   border-left: 3px solid var(--status-warning);
 }

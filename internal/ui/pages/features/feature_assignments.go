@@ -336,19 +336,9 @@ func cardGrid(cards []card, featureName, chart string, prefs ViewPrefs, fallback
 const assignmentVersionListLimit = 10
 
 func renderCard(c card, featureName, chart string, prefs ViewPrefs, fallbackVersion string, versions []string) g.Node {
-	// Temporary (TTL) assignments are excluded from the old/new distinction:
-	// they are transient by definition, so only permanent assignments behind
-	// the latest chart version are marked outdated.
-	latestVersion := ""
-	if len(versions) > 0 {
-		latestVersion = versions[0]
-	}
-	outdated := c.ExpiresAt == nil && latestVersion != "" && c.Title != latestVersion
-
 	head := h.Div(
 		h.Class("assignment-row-head"),
 		h.Span(h.Class("card-group-title"), g.Text(c.Title)),
-		g.If(outdated, h.Span(h.Class("badge"), h.Title("Latest chart version: "+latestVersion), g.Text("outdated"))),
 		flowArrow(),
 		h.Span(h.Class("feature-card-labels"), components.LabelPills(c.Labels)),
 	)
@@ -427,9 +417,6 @@ func renderCard(c card, featureName, chart string, prefs ViewPrefs, fallbackVers
 	rowClass := "assignment-row"
 	if !view.IsWorkflowActor(c.Creator) {
 		rowClass += " assignment-non-workflow"
-	}
-	if outdated {
-		rowClass += " assignment-outdated"
 	}
 	return h.Div(
 		h.Class(rowClass),
