@@ -76,19 +76,43 @@ func RelativeFuture(t time.Time) string {
 	}
 }
 
+// TimeSpan renders a <time> element showing the relative time ("3h ago") with
+// the exact timestamp as a hover tooltip. Zero times render nothing. Extra
+// attrs (e.g. h.Class) are added to the element.
+func TimeSpan(t time.Time, attrs ...g.Node) g.Node {
+	return timeElement(t, RelativeTime(t), attrs)
+}
+
+// FutureTimeSpan is TimeSpan for future times ("in 3h").
+func FutureTimeSpan(t time.Time, attrs ...g.Node) g.Node {
+	return timeElement(t, RelativeFuture(t), attrs)
+}
+
+func timeElement(t time.Time, text string, attrs []g.Node) g.Node {
+	if t.IsZero() {
+		return nil
+	}
+	return g.El("time",
+		g.Group(attrs),
+		g.Attr("datetime", t.UTC().Format(time.RFC3339)),
+		g.Attr("data-tooltip", FormatTime(t)),
+		g.Text(text),
+	)
+}
+
 // TimeCell renders a table cell (<td>) displaying a relative time string with
 // the full timestamp as a tooltip. A data-sort-value attribute carries the
 // UTC RFC3339 timestamp so sortable tables sort chronologically rather than
 // alphabetically. Zero times are shown as a muted "never" label. Extra attrs
 // (e.g. h.Class) are prepended to the element.
 func TimeCell(t time.Time, attrs ...g.Node) g.Node {
-	all := make([]g.Node, 0, len(attrs)+3)
+	all := make([]g.Node, 0, len(attrs)+2)
 	all = append(all, attrs...)
 	all = append(all, g.Attr("data-sort-value", t.UTC().Format(time.RFC3339)))
 	if t.IsZero() {
 		all = append(all, h.Span(h.Class("text-muted"), g.Text("never")))
 	} else {
-		all = append(all, h.Title(FormatTime(t)), g.Text(RelativeTime(t)))
+		all = append(all, TimeSpan(t))
 	}
 	return h.Td(all...)
 }

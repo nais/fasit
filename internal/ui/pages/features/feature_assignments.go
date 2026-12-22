@@ -427,7 +427,7 @@ func renderCard(c card, featureName, chart string, prefs ViewPrefs, fallbackVers
 				h.Class("assignment-creator"),
 				g.Text("Created by "),
 				view.AssignmentCreatorNode(c.Creator),
-				g.If(!c.Created.IsZero(), h.Span(h.Title(view.FormatTime(c.Created)), g.Text(" · "+view.RelativeTime(c.Created)))),
+				g.If(!c.Created.IsZero(), h.Span(g.Text(" · "), view.TimeSpan(c.Created))),
 				g.If(c.ExpiresAt != nil, expiryNode(c.ExpiresAt)),
 			),
 		),
@@ -445,7 +445,7 @@ func expiryNode(expiresAt *time.Time) g.Node {
 	if time.Until(*expiresAt) < time.Hour {
 		class += " status-warning"
 	}
-	return h.Span(h.Class(class), h.Title(view.FormatTime(*expiresAt)), g.Text(" · expires "+view.RelativeFuture(*expiresAt)))
+	return h.Span(h.Class(class), g.Text(" · expires "), view.FutureTimeSpan(*expiresAt))
 }
 
 func flowArrow() g.Node {

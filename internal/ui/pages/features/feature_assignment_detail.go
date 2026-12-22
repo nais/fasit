@@ -181,11 +181,11 @@ func assignmentDetailPageContent(data *DetailPage) g.Node {
 		metaRow("Chart", g.Text(d.Feature.Chart)),
 		metaRow("Target", assignmentTargetPills(assignmentTargetLabels(d))),
 		metaRow("Version", g.Text(d.Feature.Version)),
-		metaRow("Created", assignmentTimeWithTitle(d.Created)),
+		metaRow("Created", view.TimeSpan(d.Created)),
 		metaRow("Created by", view.AssignmentCreatorNode(data.AssignmentCreator)),
 	}
 	if d.ExpiresAt != nil {
-		meta = append(meta, metaRow("Expires", h.Span(h.Title(view.FormatTime(*d.ExpiresAt)), g.Text(view.RelativeFuture(*d.ExpiresAt)))))
+		meta = append(meta, metaRow("Expires", view.FutureTimeSpan(*d.ExpiresAt)))
 	}
 	if d.Description != nil && *d.Description != "" {
 		meta = append(meta, metaRow("Description", g.Text(*d.Description)))
@@ -327,13 +327,6 @@ func assignmentDetailPageContent(data *DetailPage) g.Node {
 	}
 
 	return h.Div(g.Group(content))
-}
-
-func assignmentTimeWithTitle(t time.Time) g.Node {
-	if t.IsZero() {
-		return g.Text("")
-	}
-	return h.Span(h.Title(view.FormatTime(t)), g.Text(view.RelativeTime(t)))
 }
 
 func assignmentTargetLabels(d *featureassignment.FeatureAssignment) map[string]string {

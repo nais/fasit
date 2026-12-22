@@ -50,7 +50,7 @@ func activityCard(e *audit.Entry, scopeEnv string) g.Node {
 		h.Div(
 			h.Class("activity-card-top"),
 			h.Div(h.Class("activity-title"), activityTitle(e)),
-			h.Span(h.Class("activity-time"), h.Title(view.FormatTime(e.CreatedAt)), g.Text(view.RelativeTime(e.CreatedAt))),
+			view.TimeSpan(e.CreatedAt, h.Class("activity-time")),
 		),
 		activityBody(e, scopeEnv),
 		h.Div(

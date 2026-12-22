@@ -161,7 +161,7 @@ func releaseSummary(r fasitd.ReleaseSummary) g.Node {
 	}
 	return g.Group([]g.Node{
 		g.Textf("%d releases, ", r.Count),
-		h.Span(h.Title(view.FormatTime(r.ReportedAt)), g.Text(view.RelativeTime(r.ReportedAt))),
+		view.TimeSpan(r.ReportedAt),
 	})
 }
 
@@ -306,7 +306,7 @@ func timeText(t time.Time) g.Node {
 	if t.IsZero() {
 		return h.Span(h.Class("text-muted"), g.Text("never"))
 	}
-	return h.Span(h.Title(view.FormatTime(t)), g.Text(view.RelativeTime(t)))
+	return view.TimeSpan(t)
 }
 
 func roleClass(r fasitd.SessionRole) string {

@@ -352,7 +352,7 @@ func recentAssignments(rows []deployRow) g.Node {
 			h.Td(h.Class("text-muted"), g.Text(r.Version)),
 			h.Td(deployRollupStatus(r)),
 			h.Td(view.ActorName(r.Actor)),
-			h.Td(h.Class("text-muted text-right"), h.Title(view.FormatTime(r.When)), g.Text(view.RelativeTime(r.When))),
+			h.Td(h.Class("text-muted text-right"), view.TimeSpan(r.When)),
 			h.Td(h.Class("table-kebab-cell"), assignmentRowKebab(r.Actor, i)),
 		))
 	}

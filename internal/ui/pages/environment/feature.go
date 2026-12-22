@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -603,7 +604,7 @@ func runtimeLine(page *FeaturePage) g.Node {
 		h.Class("runtime-line"),
 		h.Span(h.Class("deploy-version"), g.Text(rel.Version)),
 		status,
-		h.Span(h.Class("text-muted"), h.Title(view.FormatTime(rel.LastDeployed)), g.Text("updated "+view.RelativeTime(rel.LastDeployed))),
+		h.Span(h.Class("text-muted"), g.Text("updated "), view.TimeSpan(rel.LastDeployed)),
 		logs,
 	)
 }
@@ -619,15 +620,15 @@ func reconcileAlertLine(page *FeaturePage) g.Node {
 	case "FAILED":
 		return alertLine("error", g.Text("⚠"), "Reconcile failed", lastDeployAge(page), logsLink(page, "View logs"))
 	case "SENT", "INSTALLING":
-		return alertLine("pending", spinnerIcon(), "Reconciling"+targetVersionSuffix(page)+"…", "", logsLink(page, "View logs"))
+		return alertLine("pending", spinnerIcon(), "Reconciling"+targetVersionSuffix(page)+"…", time.Time{}, logsLink(page, "View logs"))
 	case "PENDING":
-		return alertLine("pending", spinnerIcon(), "Reconcile pending", "", logsLink(page, "View logs"))
+		return alertLine("pending", spinnerIcon(), "Reconcile pending", time.Time{}, logsLink(page, "View logs"))
 	case "MISSING-CONFIG", "MISSING-DEPS", "UNHEALTHY", "RENDER-ERROR":
 		msg := page.StatusMessage
 		if msg == "" {
 			msg = "reconcile blocked"
 		}
-		return alertLine("warning", g.Text("⚠"), "Reconcile blocked: "+msg, "", nil)
+		return alertLine("warning", g.Text("⚠"), "Reconcile blocked: "+msg, time.Time{}, nil)
 	default:
 		return nil
 	}
@@ -637,13 +638,13 @@ func spinnerIcon() g.Node {
 	return g.Raw(`<svg class="reconcile-spin" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 6.5 6.5"/></svg>`)
 }
 
-func alertLine(kind string, icon g.Node, text, age string, logs g.Node) g.Node {
+func alertLine(kind string, icon g.Node, text string, age time.Time, logs g.Node) g.Node {
 	nodes := []g.Node{
 		h.Span(h.Class("reconcile-alert-icon"), icon),
 		h.Span(g.Text(text)),
 	}
-	if age != "" {
-		nodes = append(nodes, h.Span(h.Class("text-muted"), g.Text("· "+age)))
+	if !age.IsZero() {
+		nodes = append(nodes, h.Span(h.Class("text-muted"), g.Text("· "), view.TimeSpan(age)))
 	}
 	if logs != nil {
 		nodes = append(nodes, logs)
@@ -669,11 +670,11 @@ func logsLink(page *FeaturePage, label string) g.Node {
 	return h.Button(h.Type("button"), h.Class("btn-link"), g.Attr("popovertarget", "deploy-logs"), g.Text(label))
 }
 
-func lastDeployAge(page *FeaturePage) string {
+func lastDeployAge(page *FeaturePage) time.Time {
 	if len(page.RecentDeployHistory) == 0 {
-		return ""
+		return time.Time{}
 	}
-	return view.RelativeTime(page.RecentDeployHistory[0].LastModified)
+	return page.RecentDeployHistory[0].LastModified
 }
 
 func targetVersionSuffix(page *FeaturePage) string {
@@ -738,7 +739,7 @@ func deployHistoryPopover(page *FeaturePage) g.Node {
 				h.Class("deploy-history-summary"),
 				h.Span(h.Class("deploy-version"), g.Text(di.FeatureVersion)),
 				components.Status(strings.ToUpper(string(di.Status))),
-				h.Span(h.Class("text-muted deploy-history-when"), h.Title(view.FormatTime(di.Created)), g.Text(view.RelativeTime(di.Created))),
+				view.TimeSpan(di.Created, h.Class("text-muted deploy-history-when")),
 				h.Span(h.Class("deploy-log-toggle"), g.Text("Helm logs")),
 			),
 			body,
@@ -790,7 +791,7 @@ func decisionHistoryPopover(page *FeaturePage) g.Node {
 			h.Td(decisionActionBadge(d.Action)),
 			h.Td(g.Text(d.FeatureVersion)),
 			h.Td(g.Text(msg)),
-			h.Td(h.Title(view.FormatTime(d.Created)), g.Text(view.RelativeTime(d.Created))),
+			h.Td(view.TimeSpan(d.Created)),
 		)
 	})
 

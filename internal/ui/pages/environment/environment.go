@@ -535,7 +535,7 @@ func naisdHealthOverviewItem(health environmentHealth) g.Node {
 			h.Div(h.Class("environment-health-title"), g.Text(naisdHealthTitle(label))),
 			g.If(health.HasReport, h.Div(
 				h.Class("environment-health-meta"),
-				h.Span(h.Title(view.FormatTime(health.ReportedAt)), g.Text("Reported "+view.RelativeTime(health.ReportedAt))),
+				h.Span(g.Text("Reported "), view.TimeSpan(health.ReportedAt)),
 			)),
 			g.If(!health.HasReport, h.Div(h.Class("environment-health-meta"), g.Text("No health report has been received for this environment."))),
 		),
